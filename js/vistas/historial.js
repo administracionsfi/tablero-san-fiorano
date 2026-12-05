@@ -30,7 +30,8 @@ export async function render(raiz, ctx) {
   ];
   const borradores = cargas.filter((c) => c.estado === 'borrador');
   zona.replaceChildren(
-    borradores.length ? avisoCaja(`${borradores.length} carga(s) en borrador pendiente(s) de publicar o descartar. Los borradores no son visibles para el rol de Consulta.`, 'aviso') : null,
+    // replaceChildren() convierte null en el texto «null»: sin borradores no se agrega nada.
+    borradores.length ? avisoCaja(`${borradores.length} carga(s) en borrador pendiente(s) de publicar o descartar. Los borradores no son visibles para el rol de Consulta.`, 'aviso') : '',
     tarjeta(null, opc({ nota: 'Pulse una carga para ver su detalle y las acciones disponibles.' }),
       tabla({ columnas, filas: cargas, porPagina: 20, totales: false, leyenda: 'Historial de cargas', alClic: (c) => detalle(c, ctx) })));
 }

@@ -259,7 +259,20 @@ button { font: inherit; }
 .tabla thead th.num .th-orden { text-align: right; }
 .th-flecha { color: var(--rojo); }
 .fila-clic { cursor: pointer; }
-.fila-clic:hover td, .fila-clic:focus td { background: #FDF3F2; }
+.fila-clic:hover td, .fila-clic:focus-within td { background: #FDF3F2; }
+/* Botón de la celda principal en filas que abren un detalle: se ve como texto; con teclado muestra el foco. */
+.celda-accion { background: none; border: 0; padding: 0; margin: 0; font: inherit; line-height: inherit; color: inherit; text-align: inherit; cursor: pointer; }
+.celda-accion:focus-visible { outline: 2px solid var(--rojo); outline-offset: 2px; border-radius: 2px; }
+/* Barra de participación dentro de la celda (proporcional al mayor valor de la columna); la cifra sigue escrita. */
+.celda-barra { display: inline-flex; align-items: center; justify-content: flex-end; gap: .45rem; }
+.barra-pista { display: inline-block; width: 56px; height: 6px; border-radius: 3px; background: var(--gris-2); overflow: hidden; flex-shrink: 0; }
+.barra-relleno { display: block; height: 100%; border-radius: 3px; background: var(--gris-5); }
+.barra-cifra { min-width: 3.6em; text-align: right; }
+/* Clase ABC: la letra da la clase; el color solo la refuerza. */
+.insignia-abc { min-width: 1.6em; text-align: center; }
+.insignia-abc-A { background: var(--vino); color: #fff; }
+.insignia-abc-B { background: #F6DCE0; color: var(--vino); }
+.insignia-abc-C { background: var(--gris-2); color: var(--gris-9); }
 .tabla-pie { display: flex; justify-content: center; align-items: center; gap: .8rem; margin-top: .6rem; }
 .tabla-pag { font-size: .8rem; color: var(--gris-7); }
 .tabla-editor td { padding: .3rem; }
@@ -271,6 +284,7 @@ summary { cursor: pointer; font-weight: 600; color: var(--vino); padding: .3rem 
 .grafico { margin: 0; }
 .grafico-cab { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-bottom: .4rem; }
 .grafico-titulo { font-weight: 600; font-size: .86rem; color: var(--gris-9); }
+.grafico-cab-sin-titulo { justify-content: flex-end; }
 .grafico-zona { position: relative; width: 100%; }
 .grafico-tabla { max-height: 360px; overflow: auto; }
 
@@ -435,7 +449,24 @@ summary { cursor: pointer; font-weight: 600; color: var(--vino); padding: .3rem 
   .caja-plegable > summary { padding-top: .7rem; padding-bottom: .7rem; }
   .nota-plegable > summary { padding: .55rem 0; }
 }
+/* Encabezado fijo de las tablas (computador). Un contenedor con desplazamiento horizontal anula «sticky» respecto de
+   la página, así que hay dos casos (la clase la pone tabla() según el ancho real):
+   - La tabla cabe a lo ancho (cabe-ancho): el contenedor no desplaza y el encabezado queda fijo bajo la cabecera y el
+     índice de secciones al desplazar la página, o arriba de la ventana de detalle. Sin desplazamiento doble.
+   - Es más ancha: el contenedor desplaza en ambos sentidos con altura limitada a la pantalla, y el encabezado queda
+     fijo dentro de él. */
+@media (min-width: 861px) {
+  .tabla thead th { z-index: 1; }
+  .tabla-contenedor:not(.cabe-ancho) { overflow: auto; max-height: max(20rem, calc(100vh - var(--alto-cab, 63px) - var(--alto-indice, 0px) - 4rem)); }
+  .modal .tabla-contenedor:not(.cabe-ancho) { max-height: max(16rem, calc(92vh - 16rem)); }
+  .tabla-contenedor.cabe-ancho { overflow: visible; }
+  .tabla-contenedor.cabe-ancho .tabla thead th { top: calc(var(--alto-cab, 63px) + var(--alto-indice, 0px)); }
+  .modal .tabla-contenedor.cabe-ancho .tabla thead th { top: -.9rem; } /* el cuerpo del modal tiene .9rem de relleno superior */
+  .tabla-contenedor.cabe-ancho .tabla thead th:first-child { border-top-left-radius: 7px; }
+  .tabla-contenedor.cabe-ancho .tabla thead th:last-child { border-top-right-radius: 7px; }
+}
 @media print {
   .nav-lateral, .nav-movil, .barra-contexto .filtros, .btn-filtros-movil, .banda-modo, .tabla-barra, .tabla-pie, .indice-secciones, .meta-movil { display: none !important; }
   .tarjeta, .kpi { box-shadow: none; border: 1px solid var(--gris-3); }
+  .tabla-contenedor { max-height: none !important; overflow: visible !important; }
 }

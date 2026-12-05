@@ -245,11 +245,12 @@ function montarEstructura() {
 
   app.barra = h('div', { class: 'barra-contexto' });
   app.contenido = h('main', { class: 'contenido', id: 'contenido', tabindex: '-1' });
-  app.raiz.append(
+  // append() convierte null en el texto «null»: sin franja de modo (servidor) no se agrega nada.
+  app.raiz.append(...[
     app.almacen.etiquetaModo ? h('div', { class: 'banda-modo', role: 'note', title: app.almacen.etiquetaModo }, app.almacen.etiquetaModo) : null,
     cab,
     h('div', { class: 'cuerpo' }, nav, h('div', { class: 'columna' }, app.barra, app.contenido)),
-    navMovil);
+    navMovil].filter(Boolean));
   // La altura de la cabecera fija varía (celular, nombre largo): el índice de secciones y los anclajes se ubican debajo.
   const fijarAltoCab = () => document.documentElement.style.setProperty('--alto-cab', `${cab.offsetHeight}px`);
   fijarAltoCab();
@@ -275,6 +276,8 @@ function pintarVista() {
   const v = VISTAS.find((x) => x.id === app.vista);
   destruirGraficos();
   limpiar(app.contenido);
+  // La altura del índice de secciones la vuelve a fijar la vista que lo tenga (encabezados fijos de las tablas).
+  app.contenido.style.removeProperty('--alto-indice');
   if (v.gestion && !ctx.esGestion) { app.contenido.appendChild(avisoCaja('Esta sección es solo para el rol de Gestión.', 'error')); return; }
   try {
     const r = v.mod.render(app.contenido, ctx);
@@ -440,11 +443,11 @@ function resumenDetalle(columnas) {
 }
 
 // acciones: botones adicionales junto a «Descargar Excel» (por ejemplo, «Ver origen del documento»).
-function abrirDetalle({ titulo, formula, columnas, filas, nombre = 'detalle', nota = null, alClic = null, ordenInicial = undefined, acciones = null }) {
+function abrirDetalle({ titulo, formula, columnas, filas, nombre = 'detalle', nota = null, alClic = null, ordenInicial = undefined, acciones = null, etiquetaFila = null }) {
   // Por defecto, los registros más recientes primero (antes salían en el orden del archivo).
   const orden = ordenInicial !== undefined ? ordenInicial : (columnas.some((c) => c.id === 'fecha') ? { id: 'fecha', dir: 'desc' } : null);
   const resumen = resumenDetalle(columnas);
-  const t = tabla({ columnas, filas, porPagina: 20, alClic: alClic || ((f) => abrirRegistro(f)), acciones, leyenda: titulo, ordenInicial: orden, ocultarVacias: true,
+  const t = tabla({ columnas, filas, porPagina: 20, alClic: alClic || ((f) => abrirRegistro(f)), acciones, leyenda: titulo, ordenInicial: orden, ocultarVacias: true, etiquetaFila,
     alFiltrar: resumen.actualizar,
     alDescargar: (visibles, { busqueda }) => ctx.descargar({ nombre, hojas: [{ nombre: 'Detalle', columnas, filas: visibles }],
       extra: [['Detalle', titulo], ['Fórmula', formula || ''], ['Búsqueda dentro del detalle', busqueda || 'Ninguna'], ['Registros', String(visibles.length)]] }) });

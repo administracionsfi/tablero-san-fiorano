@@ -18,13 +18,28 @@ export function formatear(tipo, v) {
 // ---------------- Tarjeta de indicador ----------------
 // Línea de variación frente al período de comparación. textoVar permite redactar casos especiales
 // (por ejemplo, ajustes en negativo: «Aumentaron $ 128 M»).
+// Las flechas ▲ ▼ son decorativas: el sentido se dice en palabras para los lectores de pantalla
+// (salvo con textoVar, que ya lo redacta: «Aumentaron…»).
+function partesVariacion(variacion, { tipo = 'moneda', textoVar = null } = {}) {
+  const conTexto = variacion.abs !== null && textoVar;
+  const texto = conTexto ? textoVar(variacion) : textoVariacion(variacion, tipo === 'moneda' ? monedaCorta : (v) => formatear(tipo, v));
+  const sentido = variacion.abs === null || conTexto ? '' : variacion.abs > 0 ? 'Aumentó: ' : variacion.abs < 0 ? 'Disminuyó: ' : 'Sin cambio: ';
+  return { texto, sentido, flecha: variacion.abs > 0 ? '▲' : variacion.abs < 0 ? '▼' : '■' };
+}
+// Texto de la variación para etiquetas accesibles (por ejemplo, el de un botón que la contiene).
+export const textoVariacionLector = (variacion, opciones) => {
+  if (!variacion) return '';
+  const p = partesVariacion(variacion, opciones);
+  return `${p.sentido}${p.texto}`;
+};
+
 export function lineaVariacion(variacion, { tipo = 'moneda', etiquetaComparacion = '', textoVar = null, clase = 'kpi-var' } = {}) {
   if (!variacion) return null;
-  const dir = variacion.abs > 0 ? '▲' : variacion.abs < 0 ? '▼' : '■';
-  const texto = variacion.abs !== null && textoVar ? textoVar(variacion) : textoVariacion(variacion, tipo === 'moneda' ? monedaCorta : (v) => formatear(tipo, v));
+  const p = partesVariacion(variacion, { tipo, textoVar });
   return h('div', { class: `${clase} ${variacion.abs === null ? 'kpi-var-nd' : ''}` },
-    variacion.abs === null ? null : h('span', { 'aria-hidden': 'true', class: 'kpi-flecha' }, dir),
-    h('span', null, texto),
+    variacion.abs === null ? null : h('span', { 'aria-hidden': 'true', class: 'kpi-flecha' }, p.flecha),
+    p.sentido ? h('span', { class: 'sr-only' }, p.sentido) : null,
+    h('span', null, p.texto),
     etiquetaComparacion ? h('span', { class: 'kpi-comp' }, ` · ${etiquetaComparacion}`) : null);
 }
 
@@ -55,7 +70,7 @@ export function kpi({ titulo, valor, tipo = 'moneda', motivo, sub, variacion, et
   const ay = ayuda ? ayudaDesplegable(ayuda, titulo) : null;
   return h('div', { class: `kpi kpi-${color}${clic ? ' kpi-clic' : ''}` },
     h('div', { class: 'kpi-titulo' }, h('span', { class: 'kpi-titulo-txt' }, titulo), ay?.boton,
-      clic ? h('button', { type: 'button', class: 'kpi-abrir', onclick: alClic, 'aria-label': `${titulo}: ${principal}. Ver detalle` },
+      clic ? h('button', { type: 'button', class: 'kpi-abrir', onclick: alClic, 'aria-label': `${titulo}: ${principal}.${variacion && variacion.abs !== null ? ` ${textoVariacionLector(variacion, { tipo, textoVar })}.` : ''} Ver detalle` },
         h('span', { class: 'kpi-abrir-txt', 'aria-hidden': 'true' }, 'Ver detalle'), h('span', { 'aria-hidden': 'true' }, ' ›')) : null),
     ay?.texto,
     h('div', { class: `kpi-valor ${nd ? 'kpi-nd' : ''}` }, principal),
@@ -79,15 +94,17 @@ export function kpiPrincipal({ titulo, valor, variacion, textoVar = null, ayuda,
       d.nota ? h('span', { class: 'kpi-desglose-nota' }, d.nota) : null,
       lineaVariacion(d.variacion, { textoVar: d.textoVar, clase: 'kpi-desglose-var' }),
     ];
+    // La etiqueta del botón reemplaza su contenido para el lector de pantalla: incluye también la variación.
+    const varLector = textoVariacionLector(d.variacion, { textoVar: d.textoVar });
     return h('li', null, d.alClic && !ndD
-      ? h('button', { type: 'button', class: 'kpi-desglose-fila kpi-desglose-clic', onclick: d.alClic, 'aria-label': `${d.titulo}: ${ndD ? ND : monedaCorta(d.valor)}. Ver detalle` }, ...partes, h('span', { class: 'kpi-desglose-ir', 'aria-hidden': 'true' }, '›'))
+      ? h('button', { type: 'button', class: 'kpi-desglose-fila kpi-desglose-clic', onclick: d.alClic, 'aria-label': `${d.titulo}: ${ndD ? ND : monedaCorta(d.valor)}.${varLector ? ` ${varLector}.` : ''} Ver detalle` }, ...partes, h('span', { class: 'kpi-desglose-ir', 'aria-hidden': 'true' }, '›'))
       : h('div', { class: 'kpi-desglose-fila' }, ...partes));
   };
   const ay = ayuda ? ayudaDesplegable(ayuda, titulo) : null;
   return h('div', { class: `kpi kpi-principal kpi-${color}` },
     h('div', { class: 'kpi-principal-cab' },
       h('div', { class: 'kpi-titulo' }, h('span', { class: 'kpi-titulo-txt' }, titulo), ay?.boton),
-      alClic && !nd ? h('button', { type: 'button', class: 'btn-enlace kpi-ver', onclick: alClic, 'aria-label': `${titulo}: ${corto}. Ver detalle` }, 'Ver detalle ›') : null),
+      alClic && !nd ? h('button', { type: 'button', class: 'btn-enlace kpi-ver', onclick: alClic, 'aria-label': `${titulo}: ${corto}.${variacion && variacion.abs !== null ? ` ${textoVariacionLector(variacion, { textoVar })}.` : ''} Ver detalle` }, 'Ver detalle ›') : null),
     ay?.texto,
     h('div', { class: `kpi-valor ${nd ? 'kpi-nd' : ''}` }, corto),
     largo && largo !== corto ? h('div', { class: 'kpi-completo' }, largo) : null,
@@ -115,6 +132,15 @@ export function indiceSecciones(items) {
       return h('li', null, b);
     })));
   requestAnimationFrame(() => {
+    // Su altura (variable --alto-indice en la vista) ubica debajo los encabezados fijos de las tablas.
+    if (nav.parentElement && 'ResizeObserver' in window) {
+      const vista = nav.parentElement;
+      const ro = new ResizeObserver(() => {
+        if (!nav.isConnected) { ro.disconnect(); return; }
+        vista.style.setProperty('--alto-indice', `${nav.offsetHeight}px`);
+      });
+      ro.observe(nav);
+    }
     const secciones = items.map((it) => document.getElementById(it.id)).filter(Boolean);
     if (!secciones.length || !('IntersectionObserver' in window)) return;
     const obs = new IntersectionObserver((entradas) => {
@@ -179,6 +205,10 @@ const sinValor = (v) => v === null || v === undefined || v === '';
 // que abre la tabla completa en una ventana; los totales siguen calculándose sobre todas las filas.
 // Columnas, en celular (cada fila es una tarjeta): principal = título de la tarjeta; destacada = valor resaltado;
 // movil: false = no se muestra en la tarjeta (sigue en escritorio y en la descarga).
+// barra: true = barra horizontal junto a la cifra, proporcional al mayor valor de la columna (solo visual: la cifra
+// sigue escrita y la descarga no cambia). insignia: 'abc' = el valor se muestra como insignia (clase A, B o C).
+// Filas con alClic: la celda principal (o la primera de texto) lleva un botón, para teclado y lectores de pantalla;
+// etiquetaFila(fila) da su nombre accesible («Ver documentos de …»).
 const NUMERICAS = ['moneda', 'numero', 'pct', 'decimal'];
 const claseCelda = (c) => [NUMERICAS.includes(c.tipo) ? 'num' : '', c.clase || '', c.principal ? 'td-principal' : '',
   c.destacada ? 'td-destacada' : '', c.movil === false ? 'td-sin-movil' : ''].filter(Boolean).join(' ');
@@ -187,7 +217,7 @@ const textoOrden = (c, dir) => (c.tipo === 'fecha' ? (dir === 'desc' ? 'más rec
 
 export function tabla(opciones) {
   const { columnas, filas, porPagina = 15, buscar = true, ordenInicial = null, alClic = null, totales = true, vacioTexto = 'Sin registros para los filtros seleccionados.',
-    leyenda = '', acciones = null, ocultarVacias = false, alDescargar = null, alFiltrar = null, resumenMovil = 0, busquedaInicial = '' } = opciones;
+    leyenda = '', acciones = null, ocultarVacias = false, alDescargar = null, alFiltrar = null, resumenMovil = 0, busquedaInicial = '', etiquetaFila = null } = opciones;
   const estado = { q: normalizarTexto(busquedaInicial), orden: ordenInicial, pagina: 0 };
   const todas = columnas.map((c) => ({ total: ['moneda', 'numero'].includes(c.tipo), ...c, val: c.valor || ((f) => f[c.id]) }));
   const ocultas = ocultarVacias && filas.length ? todas.filter((c) => filas.every((f) => sinValor(c.val(f)))) : [];
@@ -198,6 +228,28 @@ export function tabla(opciones) {
   const textoCols = cols.filter((c) => !NUMERICAS.includes(c.tipo));
   const indice = filas.map((f) => normalizarTexto(textoCols.map((c) => c.val(f)).join(' ')));
   const mq = resumenMovil > 0 && window.matchMedia ? window.matchMedia(MQ_MOVIL) : null;
+  // Escala de las barras: el mayor valor de la columna en todas las filas (no cambia al paginar ni al buscar).
+  const maxBarra = new Map(cols.filter((c) => c.barra).map((c) => [c.id, filas.reduce((m, f) => {
+    const v = Number(c.val(f)); return Number.isFinite(v) && v > m ? v : m;
+  }, 0)]));
+  const colAccion = alClic ? (cols.find((c) => c.principal) || cols.find((c) => !NUMERICAS.includes(c.tipo) && c.tipo !== 'fecha') || cols[0]) : null;
+  const celda = (c, f) => {
+    const v = c.val(f);
+    let contenido = c.formato ? c.formato(v, f) : formatear(c.tipo, v);
+    if (c.insignia && !sinValor(v)) contenido = h('span', { class: `insignia insignia-${c.insignia} insignia-${c.insignia}-${v}` }, contenido);
+    const max = maxBarra.get(c.id);
+    if (c.barra && max > 0 && esNum(v) && v > 0) {
+      contenido = h('span', { class: 'celda-barra' },
+        h('span', { class: 'barra-pista', 'aria-hidden': 'true' }, h('span', { class: 'barra-relleno', style: `width:${Math.max(2, (v / max) * 100).toFixed(1)}%` })),
+        h('span', { class: 'barra-cifra' }, contenido));
+    }
+    if (c === colAccion) {
+      const texto = (typeof contenido === 'string' ? contenido : contenido?.textContent || '').trim();
+      // Sin manejador propio: el clic (o Intro y Espacio) sube a la fila, que abre el detalle una sola vez.
+      contenido = h('button', { type: 'button', class: 'celda-accion', 'aria-label': etiquetaFila ? etiquetaFila(f) : (texto ? `Ver detalle: ${texto}` : 'Ver detalle') }, contenido);
+    }
+    return h('td', { class: claseCelda(c), 'data-titulo': c.titulo }, contenido);
+  };
 
   const barra = h('div', { class: 'tabla-barra' });
   let entrada = null;
@@ -269,13 +321,8 @@ export function tabla(opciones) {
     })));
     const tbody = h('tbody', null, vista.map((i) => {
       const f = filas[i];
-      const tr = h('tr', alClic ? { class: 'fila-clic', tabindex: '0', onclick: () => alClic(f), onkeydown: (e) => { if (e.key === 'Enter') alClic(f); } } : null,
-        cols.map((c) => {
-          const v = c.val(f);
-          const contenido = c.formato ? c.formato(v, f) : formatear(c.tipo, v);
-          return h('td', { class: claseCelda(c), 'data-titulo': c.titulo }, contenido);
-        }));
-      return tr;
+      // La fila entera responde al clic; con teclado se llega por el botón de su celda principal.
+      return h('tr', alClic ? { class: 'fila-clic', onclick: () => alClic(f) } : null, cols.map((c) => celda(c, f)));
     }));
     let tfoot = null;
     if (totales && idx.length && cols.some((c) => c.total)) {
@@ -307,9 +354,25 @@ export function tabla(opciones) {
         h('span', { class: 'tabla-pag' }, `Página ${estado.pagina + 1} de ${paginas}`),
         h('button', { type: 'button', class: 'btn btn-sec btn-peq', disabled: estado.pagina >= paginas - 1, onclick: () => { estado.pagina++; pintar(); } }, 'Siguiente →'));
     }
+    // Otra página u otro orden pueden cambiar el ancho de la tabla (ajustarAncho se define antes de la primera llamada).
+    if (envoltura.isConnected) ajustarAncho();
   }
   if (ocultas.length) {
     contenedor.appendChild(h('p', { class: 'nota' }, `Columnas sin datos en esta selección (no se muestran; no equivalen a cero): ${ocultas.map((c) => c.titulo).join(', ')}.`));
+  }
+  // Encabezado fijo: si la tabla cabe a lo ancho, el contenedor no desplaza (clase cabe-ancho) y el encabezado queda
+  // fijo al desplazar la página o la ventana de detalle. Si es más ancha, el contenedor desplaza en ambos sentidos
+  // con altura limitada, y el encabezado queda fijo dentro de él (ver app.css).
+  let observado = false;
+  const ajustarAncho = () => {
+    const t = envoltura.querySelector('table');
+    envoltura.classList.toggle('cabe-ancho', !!t && t.offsetWidth <= envoltura.clientWidth + 1);
+  };
+  if ('ResizeObserver' in window) {
+    const ro = new ResizeObserver(() => {
+      if (envoltura.isConnected) { observado = true; ajustarAncho(); } else if (observado) ro.disconnect();
+    });
+    ro.observe(envoltura);
   }
   pintar();
   // Al girar el teléfono o cambiar el ancho, la tabla pasa entre vista resumida y paginada.
@@ -323,12 +386,27 @@ export function tabla(opciones) {
 
 // ---------------- Modal ----------------
 // Pila de modales abiertos: Escape cierra solo el superior y el foco vuelve al elemento que lo abrió.
+// Mientras haya un modal, todo lo demás (la página y los modales de abajo) queda inerte: no recibe foco ni clics
+// y el lector de pantalla no lo recorre. Los avisos emergentes quedan fuera para que se sigan anunciando.
 const pilaModales = [];
+const inertes = new Set();
+function actualizarInertes() {
+  for (const el of inertes) el.inert = false;
+  inertes.clear();
+  const tope = pilaModales[pilaModales.length - 1];
+  if (!tope) return;
+  for (const el of document.body.children) {
+    if (el === tope.fondo || el.id === 'zona-avisos' || el.tagName === 'SCRIPT' || el.inert) continue;
+    el.inert = true;
+    inertes.add(el);
+  }
+}
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || !pilaModales.length) return;
   e.preventDefault();
-  pilaModales[pilaModales.length - 1]();
+  pilaModales[pilaModales.length - 1].cerrar();
 });
+const ENFOCABLES = 'button, [href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
 
 export function abrirModal({ titulo, subtitulo, contenido, ancho = 'normal' }) {
   const previo = document.activeElement;
@@ -338,9 +416,10 @@ export function abrirModal({ titulo, subtitulo, contenido, ancho = 'normal' }) {
     if (cerrado) return;
     cerrado = true;
     fondo.remove();
-    const i = pilaModales.indexOf(cerrar);
+    const i = pilaModales.findIndex((x) => x.cerrar === cerrar);
     if (i >= 0) pilaModales.splice(i, 1);
     if (!pilaModales.length) document.body.classList.remove('con-modal');
+    actualizarInertes();
     if (previo?.isConnected) previo.focus?.();
   };
   const caja = h('div', { class: `modal modal-${ancho}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': idTitulo },
@@ -349,9 +428,19 @@ export function abrirModal({ titulo, subtitulo, contenido, ancho = 'normal' }) {
       h('button', { type: 'button', class: 'btn-icono', 'aria-label': 'Cerrar', onclick: () => cerrar() }, '✕')),
     h('div', { class: 'modal-cuerpo' }, contenido));
   const fondo = h('div', { class: 'modal-fondo', onclick: (e) => { if (e.target === fondo) cerrar(); } }, caja);
+  // El foco circula dentro del modal: Tab en el último elemento vuelve al primero, y Mayús+Tab al revés.
+  caja.addEventListener('keydown', (e) => {
+    if (e.key !== 'Tab') return;
+    const lista = [...caja.querySelectorAll(ENFOCABLES)].filter((el) => !el.disabled && el.getClientRects().length);
+    if (!lista.length) return;
+    const primero = lista[0], ultimo = lista[lista.length - 1];
+    if (e.shiftKey && (document.activeElement === primero || !caja.contains(document.activeElement))) { e.preventDefault(); ultimo.focus(); }
+    else if (!e.shiftKey && document.activeElement === ultimo) { e.preventDefault(); primero.focus(); }
+  });
   document.body.appendChild(fondo);
   document.body.classList.add('con-modal');
-  pilaModales.push(cerrar);
+  pilaModales.push({ cerrar, fondo });
+  actualizarInertes();
   caja.querySelector('button')?.focus();
   return cerrar;
 }
