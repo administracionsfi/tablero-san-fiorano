@@ -1,0 +1,167 @@
+// Definiciones compartidas por las vistas.
+import { h } from '../util/dom.js';
+import { GRUPOS_COMPRA } from '../modelo/config_defecto.js';
+import { fecha, mesCorto, monedaCorta, pct, variacion, textoVariacion } from '../util/formato.js';
+import { consultarVentas, consultarCompras, metricasVentas, metricasCompras, periodoComparacion, filtrosParaRango, rangoEfectivo, diasCubiertos } from '../modelo/consultas.js';
+
+export const TIPO_DOC = {
+  factura: 'Factura', nota_credito: 'Nota crédito', documento_soporte: 'Documento soporte', ajuste: 'Ajuste / devolución',
+  sin_factura: 'Entrada sin factura', otro: 'Otro',
+};
+
+// En celular, archivo y fila de origen no se muestran en cada tarjeta: se consultan al abrir el registro (y van en la descarga).
+const origenCols = [
+  { id: 'archivo', titulo: 'Archivo de origen', valor: (x) => x.origen?.archivo || '', ancho: 30, movil: false },
+  { id: 'fila', titulo: 'Fila', tipo: 'numero', total: false, valor: (x) => x.origen?.fila ?? null, movil: false },
+];
+
+// Inventario: la existencia se muestra con hasta 2 decimales (las materias primas vienen fraccionadas) y no se
+// totaliza: el archivo no informa la unidad de medida y no se suman cantidades de unidades distintas.
+export const COLS_INVENTARIO = [
+  { id: 'referencia', titulo: 'Referencia' },
+  { id: 'descripcion', titulo: 'Descripción', ancho: 36, principal: true },
+  { id: 'talla', titulo: 'Talla', movil: false },
+  { id: 'color', titulo: 'Color', movil: false },
+  { id: 'linea', titulo: 'Línea' },
+  { id: 'existencia', titulo: 'Existencia', tipo: 'decimal', total: false },
+  { id: 'unidad', titulo: 'Unidad', movil: false },
+  { id: 'valoracion', titulo: 'Valoración', tipo: 'moneda', total: true, destacada: true, resumen: true },
+  { id: 'costoUnitario', titulo: 'Valoración ÷ existencia', tipo: 'moneda', total: false, movil: false },
+  { id: 'corte', titulo: 'Fecha de corte', tipo: 'fecha', movil: false },
+  { id: 'almacen', titulo: 'Almacén', movil: false },
+  ...origenCols,
+];
+
+export const COLS_VENTAS_DOC = [
+  { id: 'fecha', titulo: 'Fecha', tipo: 'fecha' },
+  { id: 'serie', titulo: 'Serie' },
+  { id: 'numero', titulo: 'Número' },
+  { id: 'tipo', titulo: 'Tipo', valor: (x) => TIPO_DOC[x.tipoDoc] || x.tipoDoc },
+  { id: 'tercero', titulo: 'Cliente', ancho: 34, principal: true },
+  { id: 'nif', titulo: 'NIT' },
+  { id: 'canal', titulo: 'Canal' },
+  { id: 'valor', titulo: 'Valor sin IVA', tipo: 'moneda', destacada: true },
+  { id: 'impuestos', titulo: 'IVA', tipo: 'moneda' },
+  ...origenCols,
+];
+
+export const COLS_VENTAS_LINEA = [
+  { id: 'fecha', titulo: 'Fecha', tipo: 'fecha' },
+  { id: 'doc', titulo: 'Documento', valor: (x) => `${x.serie}-${x.numero}` },
+  { id: 'tipo', titulo: 'Tipo', valor: (x) => TIPO_DOC[x.tipoDoc] || x.tipoDoc },
+  { id: 'tercero', titulo: 'Cliente', ancho: 30 },
+  { id: 'vendedor', titulo: 'Vendedor' },
+  { id: 'referencia', titulo: 'Código' },
+  { id: 'descripcion', titulo: 'Descripción', ancho: 30, principal: true },
+  { id: 'linea', titulo: 'Línea' },
+  { id: 'unidad', titulo: 'Unidad' },
+  { id: 'cantidad', titulo: 'Cantidad', tipo: 'numero', total: false },
+  { id: 'valor', titulo: 'Valor sin IVA', tipo: 'moneda', destacada: true },
+  ...origenCols,
+];
+
+export const COLS_COMPRAS_ITEM = [
+  { id: 'fecha', titulo: 'Fecha', tipo: 'fecha' },
+  { id: 'doc', titulo: 'Documento', valor: (x) => `${x.serie}-${x.numero}` },
+  { id: 'tipo', titulo: 'Tipo', valor: (x) => TIPO_DOC[x.tipoDoc] || x.tipoDoc },
+  { id: 'grupo', titulo: 'Grupo', valor: (x) => GRUPOS_COMPRA[x.grupo] || x.grupo || '' },
+  { id: 'tercero', titulo: 'Proveedor', ancho: 30 },
+  { id: 'referencia', titulo: 'Referencia' },
+  { id: 'descripcion', titulo: 'Descripción', ancho: 30, principal: true },
+  { id: 'categoria', titulo: 'Categoría' },
+  { id: 'unidades', titulo: 'Unidades', tipo: 'numero', total: false },
+  { id: 'valor', titulo: 'Valor sin IVA', tipo: 'moneda', destacada: true },
+  ...origenCols,
+];
+
+// En celular, base, diferencia e IVA del documento se consultan al abrir el documento (y van en la descarga).
+export const COLS_COMPRAS_DOC = [
+  { id: 'fecha', titulo: 'Fecha', tipo: 'fecha' },
+  { id: 'serie', titulo: 'Serie' },
+  { id: 'numero', titulo: 'Número' },
+  { id: 'tipo', titulo: 'Tipo', valor: (x) => TIPO_DOC[x.tipoDoc] || x.tipoDoc },
+  { id: 'grupo', titulo: 'Grupo', valor: (x) => GRUPOS_COMPRA[x.grupo] || x.grupo || '' },
+  { id: 'tercero', titulo: 'Proveedor', ancho: 30, principal: true },
+  { id: 'nLineas', titulo: 'Líneas', tipo: 'numero', total: false },
+  { id: 'valor', titulo: 'Valor sin IVA', tipo: 'moneda', destacada: true },
+  { id: 'baseDoc', titulo: 'Base en archivo por documento', tipo: 'moneda', total: false, movil: false },
+  { id: 'diferencia', titulo: 'Diferencia detalle − documento', tipo: 'moneda', total: false, movil: false },
+  { id: 'impuestos', titulo: 'IVA', tipo: 'moneda', movil: false },
+  ...origenCols,
+];
+
+export const COLS_EXTRACTOS = [
+  { id: 'banco', titulo: 'Banco' },
+  { id: 'cuenta', titulo: 'Cuenta', valor: (x) => `****${x.cuenta4}` },
+  { id: 'tipoCuenta', titulo: 'Tipo' },
+  { id: 'desde', titulo: 'Desde', tipo: 'fecha' },
+  { id: 'hasta', titulo: 'Hasta (corte)', tipo: 'fecha' },
+  { id: 'saldoInicial', titulo: 'Saldo inicial', tipo: 'moneda', total: false },
+  { id: 'saldoFinal', titulo: 'Saldo final', tipo: 'moneda', total: false },
+  { id: 'variacion', titulo: 'Variación del saldo', tipo: 'moneda', total: false },
+  { id: 'archivo', titulo: 'PDF de origen', valor: (x) => x.origen?.archivo || '' },
+  { id: 'paginas', titulo: 'Página(s)', valor: (x) => [x.paginaInicial, x.paginaFinal].filter(Boolean).join(' / ') },
+  { id: 'ingreso', titulo: 'Forma de captura' },
+];
+
+export const rangoTexto = (r) => (r ? `${fecha(r.desde)} – ${fecha(r.hasta)}` : 'sin datos');
+
+// Métricas actuales y del período de comparación para ventas y compras.
+export function comparativos(m, f) {
+  const cv = consultarVentas(m, f);
+  const cc = consultarCompras(m, f);
+  const pv = periodoComparacion(f, m.cobertura.ventas);
+  const pc = periodoComparacion(f, m.cobertura.compras);
+  const mv = cv.disponible ? metricasVentas(cv.items) : null;
+  const mc = metricasCompras(cc.items);
+  let mvAnt = null, mcAnt = null;
+  if (cv.disponible && pv.anterior && !pv.motivo) mvAnt = metricasVentas(consultarVentas(m, filtrosParaRango(f, pv.anterior)).items);
+  if (pc.anterior && !pc.motivo) mcAnt = metricasCompras(consultarCompras(m, filtrosParaRango(f, pc.anterior)).items);
+  return {
+    cv, cc, mv, mc, mvAnt, mcAnt, pv, pc,
+    rv: rangoEfectivo(f, m.cobertura.ventas), rc: rangoEfectivo(f, m.cobertura.compras),
+    etiquetaV: pv.anterior ? `vs ${rangoTexto(pv.anterior)}` : '', etiquetaC: pc.anterior ? `vs ${rangoTexto(pc.anterior)}` : '',
+    motivoV: pv.motivo, motivoC: pc.motivo,
+  };
+}
+
+// Los documentos sin detalle de líneas solo se identifican con el archivo de compras por documento.
+// Si ese archivo no cubre por igual los dos períodos (respecto de los días con compras), esa parte no es comparable:
+// se avisa y se informa la variación de las compras netas sin esos documentos. Devuelve null si la comparación es equivalente.
+const COB_DOC = { completo: 'cubre todo el', parcial: 'cubre solo parte del', sin: 'no cubre el' };
+export function comparabilidadSinDetalle(m, rA, rB, mA, mB, [etA, etB] = ['período actual', 'período de comparación']) {
+  if (!rA || !rB || !mA || !mB) return null;
+  const estado = (r) => {
+    const conCompras = diasCubiertos(m.cobertura.compras, r.desde, r.hasta);
+    const conDoc = diasCubiertos(m.cobertura.comprasDocumento, r.desde, r.hasta);
+    return { conCompras, estado: conDoc === 0 ? 'sin' : conDoc >= conCompras ? 'completo' : 'parcial' };
+  };
+  const a = estado(rA), b = estado(rB);
+  if (!a.conCompras || !b.conCompras) return null;
+  if (a.estado === b.estado && a.estado !== 'parcial') return null;
+  if (!mA.docsSinDetalle && !mB.docsSinDetalle) return null;
+  const netasA = mA.netas - mA.sinDetalle, netasB = mB.netas - mB.sinDetalle;
+  const v = variacion(netasA, netasB);
+  const desc = (e, n, valor) => (e === 'sin' ? 'no identificables'
+    : `${n.toLocaleString('es-CO')} documento${n === 1 ? '' : 's'} (${monedaCorta(valor)})${e === 'parcial' ? ' en la parte cubierta' : ''}`);
+  const hayResto = !!(netasA || netasB);
+  const sinEllos = hayResto ? ` Sin esos documentos, las compras netas varían ${textoVariacion(v)}.` : '';
+  const explicacion = `Los documentos sin detalle de líneas solo se identifican con el archivo de compras por documento, que ${COB_DOC[a.estado]} ${etA} y ${COB_DOC[b.estado]} ${etB}. ${etA[0].toUpperCase()}${etA.slice(1)}: ${desc(a.estado, mA.docsSinDetalle, mA.sinDetalle)}; ${etB}: ${desc(b.estado, mB.docsSinDetalle, mB.sinDetalle)}.`;
+  return {
+    estadoA: a.estado, estadoB: b.estado, netasA, netasB, variacion: v, explicacion,
+    // Versión corta (para avisos plegables) y completa (Resumen, Comparaciones y descargas).
+    resumen: hayResto ? `Cobertura no equivalente: sin los documentos sin detalle de líneas, las compras netas varían ${textoVariacion(v)}.` : 'Cobertura no equivalente en los documentos sin detalle de líneas.',
+    texto: `Cobertura no equivalente. ${explicacion}${sinEllos}`,
+  };
+}
+
+export function notaCobertura(texto) {
+  return texto ? h('p', { class: 'nota nota-cobertura' }, texto) : document.createTextNode('');
+}
+
+export function enlaceSeccion(id, texto, ctx, vista) {
+  return h('button', { type: 'button', class: 'btn-enlace', onclick: () => ctx.irA(vista, { seccion: id }) }, texto);
+}
+
+export const etiquetasMes = (meses) => meses.map(mesCorto);
+export { monedaCorta, pct };

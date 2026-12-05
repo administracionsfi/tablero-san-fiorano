@@ -1,0 +1,407 @@
+// Componentes reutilizables: tarjetas de indicador, tablas interactivas, modales y estados.
+import { h, limpiar, nuevoId } from '../util/dom.js';
+import { moneda, monedaCorta, numero, pct, fecha, mesCorto, textoVariacion, normalizarTexto, ND, esNum } from '../util/formato.js';
+
+export function formatear(tipo, v) {
+  switch (tipo) {
+    case 'moneda': return moneda(v);
+    case 'monedaCorta': return monedaCorta(v);
+    case 'numero': return numero(v);
+    case 'decimal': return numero(v, 2);
+    case 'pct': return pct(v);
+    case 'fecha': return v ? fecha(v) : '';
+    case 'mes': return v ? mesCorto(v) : '';
+    default: return v === null || v === undefined ? '' : String(v);
+  }
+}
+
+// ---------------- Tarjeta de indicador ----------------
+// Línea de variación frente al período de comparación. textoVar permite redactar casos especiales
+// (por ejemplo, ajustes en negativo: «Aumentaron $ 128 M»).
+export function lineaVariacion(variacion, { tipo = 'moneda', etiquetaComparacion = '', textoVar = null, clase = 'kpi-var' } = {}) {
+  if (!variacion) return null;
+  const dir = variacion.abs > 0 ? '▲' : variacion.abs < 0 ? '▼' : '■';
+  const texto = variacion.abs !== null && textoVar ? textoVar(variacion) : textoVariacion(variacion, tipo === 'moneda' ? monedaCorta : (v) => formatear(tipo, v));
+  return h('div', { class: `${clase} ${variacion.abs === null ? 'kpi-var-nd' : ''}` },
+    variacion.abs === null ? null : h('span', { 'aria-hidden': 'true', class: 'kpi-flecha' }, dir),
+    h('span', null, texto),
+    etiquetaComparacion ? h('span', { class: 'kpi-comp' }, ` · ${etiquetaComparacion}`) : null);
+}
+
+// Ayuda «ⓘ»: un botón propio (nunca dentro de otro botón) que despliega la explicación en la tarjeta,
+// porque el texto de «title» no se ve en pantallas táctiles.
+function ayudaDesplegable(ayuda, titulo) {
+  const id = nuevoId('ayuda');
+  const texto = h('div', { class: 'ayuda-texto', id, role: 'note', hidden: true }, ayuda);
+  const boton = h('button', { type: 'button', class: 'ayuda', title: ayuda, 'aria-label': `Cómo se calcula: ${titulo}`, 'aria-expanded': 'false', 'aria-controls': id,
+    onclick: (e) => {
+      e.stopPropagation();
+      const abrir = texto.hidden;
+      texto.hidden = !abrir;
+      boton.setAttribute('aria-expanded', String(abrir));
+    } }, 'ⓘ');
+  return { boton, texto };
+}
+
+// Tarjeta de indicador. Si abre un detalle, la tarjeta es un contenedor y la acción es un botón propio cuya zona
+// de clic cubre toda la tarjeta; así la ayuda ⓘ puede ser otro botón sin anidar elementos interactivos.
+export function kpi({ titulo, valor, tipo = 'moneda', motivo, sub, variacion, etiquetaComparacion, textoVar = null, color = 'neutro', alClic, ayuda, compacto = true }) {
+  const nd = !esNum(valor);
+  const principal = nd ? ND : (tipo === 'moneda' && compacto ? monedaCorta(valor) : formatear(tipo, valor));
+  // El valor completo solo se muestra si aporta algo distinto del abreviado (evita «$ 0» / «$ 0»).
+  const completo = !nd && tipo === 'moneda' && moneda(valor) !== principal ? moneda(valor) : null;
+  const varEl = lineaVariacion(variacion, { tipo, etiquetaComparacion, textoVar });
+  const clic = alClic && !nd;
+  const ay = ayuda ? ayudaDesplegable(ayuda, titulo) : null;
+  return h('div', { class: `kpi kpi-${color}${clic ? ' kpi-clic' : ''}` },
+    h('div', { class: 'kpi-titulo' }, h('span', { class: 'kpi-titulo-txt' }, titulo), ay?.boton,
+      clic ? h('button', { type: 'button', class: 'kpi-abrir', onclick: alClic, 'aria-label': `${titulo}: ${principal}. Ver detalle` },
+        h('span', { class: 'kpi-abrir-txt', 'aria-hidden': 'true' }, 'Ver detalle'), h('span', { 'aria-hidden': 'true' }, ' ›')) : null),
+    ay?.texto,
+    h('div', { class: `kpi-valor ${nd ? 'kpi-nd' : ''}` }, principal),
+    completo ? h('div', { class: 'kpi-completo' }, completo) : null,
+    nd && motivo ? h('div', { class: 'kpi-motivo' }, motivo) : null,
+    sub ? h('div', { class: 'kpi-sub' }, sub) : null,
+    varEl);
+}
+
+// Indicador principal de una sección, con su desglose. La tarjeta no es un botón: «Ver detalle» y cada fila
+// del desglose son botones propios, para no anidar elementos interactivos (la ayuda ⓘ queda fuera de ellos).
+export function kpiPrincipal({ titulo, valor, variacion, textoVar = null, ayuda, alClic, color = 'neutro', desglose = [] }) {
+  const nd = !esNum(valor);
+  const corto = nd ? ND : monedaCorta(valor);
+  const largo = nd ? null : moneda(valor);
+  const fila = (d) => {
+    const ndD = !esNum(d.valor);
+    const partes = [
+      h('span', { class: 'kpi-desglose-titulo' }, d.titulo),
+      h('strong', { class: `kpi-desglose-valor ${ndD ? 'kpi-nd' : ''}` }, ndD ? ND : monedaCorta(d.valor)),
+      d.nota ? h('span', { class: 'kpi-desglose-nota' }, d.nota) : null,
+      lineaVariacion(d.variacion, { textoVar: d.textoVar, clase: 'kpi-desglose-var' }),
+    ];
+    return h('li', null, d.alClic && !ndD
+      ? h('button', { type: 'button', class: 'kpi-desglose-fila kpi-desglose-clic', onclick: d.alClic, 'aria-label': `${d.titulo}: ${ndD ? ND : monedaCorta(d.valor)}. Ver detalle` }, ...partes, h('span', { class: 'kpi-desglose-ir', 'aria-hidden': 'true' }, '›'))
+      : h('div', { class: 'kpi-desglose-fila' }, ...partes));
+  };
+  const ay = ayuda ? ayudaDesplegable(ayuda, titulo) : null;
+  return h('div', { class: `kpi kpi-principal kpi-${color}` },
+    h('div', { class: 'kpi-principal-cab' },
+      h('div', { class: 'kpi-titulo' }, h('span', { class: 'kpi-titulo-txt' }, titulo), ay?.boton),
+      alClic && !nd ? h('button', { type: 'button', class: 'btn-enlace kpi-ver', onclick: alClic, 'aria-label': `${titulo}: ${corto}. Ver detalle` }, 'Ver detalle ›') : null),
+    ay?.texto,
+    h('div', { class: `kpi-valor ${nd ? 'kpi-nd' : ''}` }, corto),
+    largo && largo !== corto ? h('div', { class: 'kpi-completo' }, largo) : null,
+    lineaVariacion(variacion, { textoVar }),
+    desglose.length ? h('ul', { class: 'kpi-desglose', 'aria-label': `Desglose de ${titulo.toLowerCase()}` }, desglose.map(fila)) : null);
+}
+
+// Desplaza la página hasta una sección y le pasa el foco (para teclado y lectores de pantalla).
+export function irASeccion(id) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const suave = !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  el.scrollIntoView({ behavior: suave ? 'smooth' : 'auto', block: 'start' });
+  if (!el.hasAttribute('tabindex')) el.setAttribute('tabindex', '-1');
+  el.focus({ preventScroll: true });
+}
+
+// Índice fijo de las secciones de una vista larga; resalta la sección que se está leyendo.
+export function indiceSecciones(items) {
+  const botones = new Map();
+  const nav = h('nav', { class: 'indice-secciones', 'aria-label': 'Secciones de esta página' },
+    h('ul', null, items.map((it) => {
+      const b = h('button', { type: 'button', class: 'indice-enlace', onclick: () => irASeccion(it.id) }, it.nombre);
+      botones.set(it.id, b);
+      return h('li', null, b);
+    })));
+  requestAnimationFrame(() => {
+    const secciones = items.map((it) => document.getElementById(it.id)).filter(Boolean);
+    if (!secciones.length || !('IntersectionObserver' in window)) return;
+    const obs = new IntersectionObserver((entradas) => {
+      if (!nav.isConnected) { obs.disconnect(); return; }
+      const visible = entradas.filter((e) => e.isIntersecting).map((e) => e.target.id)[0];
+      if (!visible) return;
+      for (const [id, b] of botones) {
+        if (id === visible) {
+          b.setAttribute('aria-current', 'true');
+          // En celular el índice se desplaza en horizontal: se centra el botón activo sin mover la página.
+          const ul = nav.firstChild;
+          if (ul.scrollWidth > ul.clientWidth) ul.scrollLeft = b.parentElement.offsetLeft - (ul.clientWidth - b.offsetWidth) / 2;
+        } else b.removeAttribute('aria-current');
+      }
+    }, { rootMargin: '-25% 0px -70% 0px' });
+    secciones.forEach((s) => obs.observe(s));
+  });
+  return nav;
+}
+
+export function tarjeta(titulo, ...contenido) {
+  const opciones = contenido[0] && contenido[0].__opciones ? contenido.shift() : {};
+  return h('section', { class: `tarjeta ${opciones.clase || ''}`, id: opciones.id || null },
+    titulo ? h('div', { class: 'tarjeta-cab' }, h('h2', null, titulo), opciones.acciones || null) : null,
+    opciones.nota ? h('p', { class: 'nota' }, opciones.nota) : null,
+    ...contenido);
+}
+export const opc = (o) => ({ __opciones: true, ...o });
+
+export function vacio(texto, detalle) {
+  return h('div', { class: 'estado-vacio', role: 'note' }, h('div', { class: 'estado-icono', 'aria-hidden': 'true' }, '∅'), h('p', null, texto), detalle ? h('p', { class: 'nota' }, detalle) : null);
+}
+export function avisoCaja(texto, tipo = 'info') {
+  return h('div', { class: `caja caja-${tipo}`, role: tipo === 'error' ? 'alert' : 'note' }, texto);
+}
+
+// Celular: mismo corte que el CSS (≤ 860 px).
+export const MQ_MOVIL = '(max-width: 860px)';
+export const esMovil = () => !!window.matchMedia?.(MQ_MOVIL).matches;
+
+// Aviso con su conclusión siempre visible y la explicación al desplegar (evita bloques largos sobre las cifras).
+export function avisoPlegable(resumen, explicacion, tipo = 'aviso') {
+  return h('details', { class: `caja caja-${tipo} caja-plegable`, role: 'note' }, h('summary', null, resumen), h('p', null, explicacion));
+}
+
+// Nota con su primera frase siempre visible; el resto se pliega en celular y queda abierto en escritorio.
+export function notaPlegable(resumen, ...detalle) {
+  return h('details', { class: 'nota nota-plegable', open: !esMovil() }, h('summary', null, resumen), h('p', null, ...detalle));
+}
+export function cargando(texto = 'Cargando…') {
+  return h('div', { class: 'estado-cargando', role: 'status' }, h('div', { class: 'girador', 'aria-hidden': 'true' }), h('p', null, texto));
+}
+
+// ---------------- Tabla interactiva ----------------
+const sinValor = (v) => v === null || v === undefined || v === '';
+
+// ocultarVacias: quita las columnas sin ningún valor en las filas recibidas y lo informa debajo de la tabla,
+// para que «no disponible» no se confunda con cero ni ocupe espacio. La descarga conserva todas las columnas.
+// alDescargar(filasVisibles, { busqueda }): agrega «Descargar Excel» con las mismas filas (y búsqueda) que muestra la tabla.
+// alFiltrar(filasVisibles): se llama cada vez que cambia el conjunto filtrado (por ejemplo, para un resumen externo).
+// resumenMovil: en celular muestra solo las primeras N filas (tras búsqueda y orden) y un botón «Ver los … registros»
+// que abre la tabla completa en una ventana; los totales siguen calculándose sobre todas las filas.
+// Columnas, en celular (cada fila es una tarjeta): principal = título de la tarjeta; destacada = valor resaltado;
+// movil: false = no se muestra en la tarjeta (sigue en escritorio y en la descarga).
+const NUMERICAS = ['moneda', 'numero', 'pct', 'decimal'];
+const claseCelda = (c) => [NUMERICAS.includes(c.tipo) ? 'num' : '', c.clase || '', c.principal ? 'td-principal' : '',
+  c.destacada ? 'td-destacada' : '', c.movil === false ? 'td-sin-movil' : ''].filter(Boolean).join(' ');
+const textoOrden = (c, dir) => (c.tipo === 'fecha' ? (dir === 'desc' ? 'más reciente primero' : 'más antigua primero')
+  : NUMERICAS.includes(c.tipo) ? (dir === 'desc' ? 'de mayor a menor' : 'de menor a mayor') : (dir === 'asc' ? 'A → Z' : 'Z → A'));
+
+export function tabla(opciones) {
+  const { columnas, filas, porPagina = 15, buscar = true, ordenInicial = null, alClic = null, totales = true, vacioTexto = 'Sin registros para los filtros seleccionados.',
+    leyenda = '', acciones = null, ocultarVacias = false, alDescargar = null, alFiltrar = null, resumenMovil = 0, busquedaInicial = '' } = opciones;
+  const estado = { q: normalizarTexto(busquedaInicial), orden: ordenInicial, pagina: 0 };
+  const todas = columnas.map((c) => ({ total: ['moneda', 'numero'].includes(c.tipo), ...c, val: c.valor || ((f) => f[c.id]) }));
+  const ocultas = ocultarVacias && filas.length ? todas.filter((c) => filas.every((f) => sinValor(c.val(f)))) : [];
+  const cols = todas.filter((c) => !ocultas.includes(c));
+  if (estado.orden && !cols.some((c) => c.id === estado.orden.id)) estado.orden = null;
+  const contenedor = h('div', { class: 'tabla-bloque' });
+  const idTabla = nuevoId('tabla');
+  const textoCols = cols.filter((c) => !NUMERICAS.includes(c.tipo));
+  const indice = filas.map((f) => normalizarTexto(textoCols.map((c) => c.val(f)).join(' ')));
+  const mq = resumenMovil > 0 && window.matchMedia ? window.matchMedia(MQ_MOVIL) : null;
+
+  const barra = h('div', { class: 'tabla-barra' });
+  let entrada = null;
+  if (buscar) {
+    entrada = h('input', { type: 'search', class: 'tabla-buscar', placeholder: 'Buscar…', 'aria-label': 'Buscar en la tabla', 'aria-controls': idTabla, value: busquedaInicial || null });
+    entrada.addEventListener('input', () => { estado.q = normalizarTexto(entrada.value); estado.pagina = 0; pintar(); });
+    barra.appendChild(entrada);
+  }
+  // En celular los encabezados (que ordenan en escritorio) no se ven: el orden se elige en este selector.
+  let selOrden = null;
+  if (filas.length > 1) {
+    const ordenables = cols.filter((c) => c.movil !== false);
+    selOrden = h('select', { class: 'campo tabla-orden-sel', 'aria-label': `Ordenar ${leyenda ? `«${leyenda}»` : 'la tabla'}`,
+      onchange: (e) => {
+        const [id, dir] = e.target.value.split('|');
+        estado.orden = id ? { id, dir } : null; estado.pagina = 0; pintar();
+      } },
+    ordenInicial ? null : h('option', { value: '' }, 'Orden inicial'),
+    ordenables.flatMap((c) => (NUMERICAS.includes(c.tipo) || c.tipo === 'fecha' ? ['desc', 'asc'] : ['asc', 'desc'])
+      .map((dir) => h('option', { value: `${c.id}|${dir}` }, `${c.titulo}: ${textoOrden(c, dir)}`))));
+    barra.appendChild(h('label', { class: 'tabla-orden' }, h('span', { class: 'tabla-orden-etq', 'aria-hidden': 'true' }, 'Ordenar'), selOrden));
+  }
+  const conteo = h('span', { class: 'tabla-conteo', 'aria-live': 'polite' });
+  barra.appendChild(conteo);
+  const botonDescarga = alDescargar ? h('button', { type: 'button', class: 'btn btn-sec btn-peq', disabled: !filas.length,
+    onclick: () => alDescargar(filtradas().map((i) => filas[i]), { busqueda: entrada?.value.trim() || '' }) }, 'Descargar Excel') : null;
+  if (acciones || botonDescarga) barra.appendChild(h('div', { class: 'tabla-acciones' }, acciones, botonDescarga));
+  contenedor.appendChild(barra);
+  const envoltura = h('div', { class: 'tabla-contenedor', tabindex: '0', role: 'region', 'aria-label': leyenda || 'Tabla de datos' });
+  contenedor.appendChild(envoltura);
+  const pie = h('div', { class: 'tabla-pie' });
+  contenedor.appendChild(pie);
+
+  function filtradas() {
+    let idx = filas.map((_, i) => i);
+    if (estado.q) idx = idx.filter((i) => indice[i].includes(estado.q));
+    if (estado.orden) {
+      const c = cols.find((x) => x.id === estado.orden.id);
+      const dir = estado.orden.dir === 'asc' ? 1 : -1;
+      idx.sort((a, b) => {
+        const va = c.val(filas[a]); const vb = c.val(filas[b]);
+        if (va === vb) return 0;
+        if (va === null || va === undefined || va === '') return 1;
+        if (vb === null || vb === undefined || vb === '') return -1;
+        return (typeof va === 'number' && typeof vb === 'number' ? va - vb : String(va).localeCompare(String(vb), 'es', { numeric: true })) * dir;
+      });
+    }
+    return idx;
+  }
+
+  function pintar() {
+    const idx = filtradas();
+    const resumido = !!mq?.matches && idx.length > resumenMovil;
+    const paginas = resumido ? 1 : Math.max(1, Math.ceil(idx.length / porPagina));
+    if (estado.pagina >= paginas) estado.pagina = paginas - 1;
+    const vista = resumido ? idx.slice(0, resumenMovil) : idx.slice(estado.pagina * porPagina, (estado.pagina + 1) * porPagina);
+    const n = idx.length.toLocaleString('es-CO');
+    conteo.textContent = resumido ? `${resumenMovil} de ${n} registros` : `${n} registro${idx.length === 1 ? '' : 's'}`;
+    if (selOrden) selOrden.value = estado.orden ? `${estado.orden.id}|${estado.orden.dir}` : '';
+    alFiltrar?.(idx.map((i) => filas[i]));
+    const thead = h('thead', null, h('tr', null, cols.map((c) => {
+      const activo = estado.orden?.id === c.id;
+      const sort = activo ? (estado.orden.dir === 'asc' ? 'ascending' : 'descending') : 'none';
+      return h('th', { scope: 'col', 'aria-sort': sort, class: `${['moneda', 'numero', 'pct', 'decimal'].includes(c.tipo) ? 'num' : ''} ${c.clase || ''}` },
+        h('button', { type: 'button', class: 'th-orden', onclick: () => {
+          estado.orden = activo && estado.orden.dir === 'desc' ? { id: c.id, dir: 'asc' } : { id: c.id, dir: activo ? 'desc' : (['moneda', 'numero', 'pct', 'decimal'].includes(c.tipo) ? 'desc' : 'asc') };
+          pintar();
+        } }, c.titulo, h('span', { class: 'th-flecha', 'aria-hidden': 'true' }, activo ? (estado.orden.dir === 'asc' ? ' ↑' : ' ↓') : '')));
+    })));
+    const tbody = h('tbody', null, vista.map((i) => {
+      const f = filas[i];
+      const tr = h('tr', alClic ? { class: 'fila-clic', tabindex: '0', onclick: () => alClic(f), onkeydown: (e) => { if (e.key === 'Enter') alClic(f); } } : null,
+        cols.map((c) => {
+          const v = c.val(f);
+          const contenido = c.formato ? c.formato(v, f) : formatear(c.tipo, v);
+          return h('td', { class: claseCelda(c), 'data-titulo': c.titulo }, contenido);
+        }));
+      return tr;
+    }));
+    let tfoot = null;
+    if (totales && idx.length && cols.some((c) => c.total)) {
+      // Los totales usan todas las filas filtradas, también cuando el celular muestra solo las primeras.
+      tfoot = h('tfoot', null, h('tr', null, cols.map((c, j) => {
+        if (j === 0) return h('th', { scope: 'row' }, `${estado.q ? 'Total filtrado' : 'Total'}${resumido ? ` (${n} registros)` : ''}`);
+        if (!c.total) return h('td', null, '');
+        // Si ninguna fila tiene dato, el total no es cero: no está disponible.
+        const nums = idx.map((i) => c.val(filas[i])).filter((v) => !sinValor(v) && Number.isFinite(Number(v))).map(Number);
+        const clase = `${claseCelda(c).replace(/\btd-principal\b/, '')}`;
+        if (!nums.length) return h('td', { class: `${clase} nd`, 'data-titulo': c.titulo }, ND);
+        const s = nums.reduce((a, v) => a + v, 0);
+        return h('td', { class: clase, 'data-titulo': c.titulo }, formatear(c.tipo, s));
+      })));
+    }
+    limpiar(envoltura);
+    if (!idx.length) envoltura.appendChild(vacio(filas.length ? 'Ningún registro coincide con la búsqueda.' : vacioTexto));
+    else envoltura.appendChild(h('table', { id: idTabla, class: 'tabla' }, leyenda ? h('caption', { class: 'sr-only' }, leyenda) : null, thead, tbody, tfoot));
+    limpiar(pie);
+    if (resumido) {
+      // La tabla completa (con la misma búsqueda y orden) se abre en una ventana con paginación.
+      pie.append(h('button', { type: 'button', class: 'btn btn-sec btn-ancho', onclick: () => abrirModal({ titulo: leyenda || 'Registros', ancho: 'grande',
+        // «acciones» son nodos de esta tabla: no se trasladan a la ventana (las tablas resumidas no las usan).
+        contenido: tabla({ ...opciones, acciones: null, resumenMovil: 0, ordenInicial: estado.orden, busquedaInicial: entrada?.value || '' }) }) },
+      `Ver los ${n} registros`));
+    } else if (paginas > 1) {
+      pie.append(
+        h('button', { type: 'button', class: 'btn btn-sec btn-peq', disabled: estado.pagina === 0, onclick: () => { estado.pagina--; pintar(); } }, '← Anterior'),
+        h('span', { class: 'tabla-pag' }, `Página ${estado.pagina + 1} de ${paginas}`),
+        h('button', { type: 'button', class: 'btn btn-sec btn-peq', disabled: estado.pagina >= paginas - 1, onclick: () => { estado.pagina++; pintar(); } }, 'Siguiente →'));
+    }
+  }
+  if (ocultas.length) {
+    contenedor.appendChild(h('p', { class: 'nota' }, `Columnas sin datos en esta selección (no se muestran; no equivalen a cero): ${ocultas.map((c) => c.titulo).join(', ')}.`));
+  }
+  pintar();
+  // Al girar el teléfono o cambiar el ancho, la tabla pasa entre vista resumida y paginada.
+  if (mq?.addEventListener) {
+    const alCambiar = () => { if (!contenedor.isConnected) { mq.removeEventListener('change', alCambiar); return; } pintar(); };
+    mq.addEventListener('change', alCambiar);
+  }
+  contenedor.obtenerFilas = () => filtradas().map((i) => filas[i]);
+  return contenedor;
+}
+
+// ---------------- Modal ----------------
+// Pila de modales abiertos: Escape cierra solo el superior y el foco vuelve al elemento que lo abrió.
+const pilaModales = [];
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !pilaModales.length) return;
+  e.preventDefault();
+  pilaModales[pilaModales.length - 1]();
+});
+
+export function abrirModal({ titulo, subtitulo, contenido, ancho = 'normal' }) {
+  const previo = document.activeElement;
+  const idTitulo = nuevoId('modal-titulo');
+  let cerrado = false;
+  const cerrar = () => {
+    if (cerrado) return;
+    cerrado = true;
+    fondo.remove();
+    const i = pilaModales.indexOf(cerrar);
+    if (i >= 0) pilaModales.splice(i, 1);
+    if (!pilaModales.length) document.body.classList.remove('con-modal');
+    if (previo?.isConnected) previo.focus?.();
+  };
+  const caja = h('div', { class: `modal modal-${ancho}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': idTitulo },
+    h('div', { class: 'modal-cab' },
+      h('div', null, h('h2', { id: idTitulo }, titulo), subtitulo ? h('p', { class: 'nota' }, subtitulo) : null),
+      h('button', { type: 'button', class: 'btn-icono', 'aria-label': 'Cerrar', onclick: () => cerrar() }, '✕')),
+    h('div', { class: 'modal-cuerpo' }, contenido));
+  const fondo = h('div', { class: 'modal-fondo', onclick: (e) => { if (e.target === fondo) cerrar(); } }, caja);
+  document.body.appendChild(fondo);
+  document.body.classList.add('con-modal');
+  pilaModales.push(cerrar);
+  caja.querySelector('button')?.focus();
+  return cerrar;
+}
+
+export function confirmar(titulo, texto, { aceptar = 'Confirmar', peligro = false } = {}) {
+  return new Promise((res) => {
+    let cerrar;
+    const fin = (v) => { cerrar(); res(v); };
+    cerrar = abrirModal({
+      titulo, ancho: 'peq',
+      contenido: h('div', null, h('p', null, texto), h('div', { class: 'acciones' },
+        h('button', { type: 'button', class: 'btn btn-sec', onclick: () => fin(false) }, 'Cancelar'),
+        h('button', { type: 'button', class: `btn ${peligro ? 'btn-peligro' : 'btn-pri'}`, onclick: () => fin(true) }, aceptar))),
+    });
+  });
+}
+
+// Selector con búsqueda para listas largas (clientes, productos…)
+export function selectorBuscable({ etiqueta, opciones, valor, alCambiar, placeholder = 'Todos' }) {
+  const idLista = nuevoId('lista');
+  const idEntrada = nuevoId('sel');
+  const porNombre = new Map(opciones.map((o) => [o.nombre, o.id]));
+  const actual = opciones.find((o) => o.id === valor);
+  const entrada = h('input', { id: idEntrada, list: idLista, value: actual ? actual.nombre : '', placeholder, autocomplete: 'off', class: 'campo' });
+  const confirmarValor = () => {
+    const t = entrada.value.trim();
+    if (!t) { alCambiar(''); return; }
+    const id = porNombre.get(t);
+    if (id !== undefined) alCambiar(id);
+    else {
+      const coincide = opciones.filter((o) => normalizarTexto(o.nombre).includes(normalizarTexto(t)));
+      if (coincide.length === 1) alCambiar(coincide[0].id);
+    }
+  };
+  entrada.addEventListener('change', confirmarValor);
+  return h('label', { class: 'campo-grupo', for: idEntrada }, h('span', { class: 'campo-etiqueta' }, etiqueta),
+    entrada, h('datalist', { id: idLista }, opciones.slice(0, 3000).map((o) => h('option', { value: o.nombre }))));
+}
+
+export function selector({ etiqueta, opciones, valor, alCambiar, todos = 'Todos', id }) {
+  const sid = id || nuevoId('sel');
+  const s = h('select', { id: sid, class: 'campo', onchange: (e) => alCambiar(e.target.value) },
+    todos !== null ? h('option', { value: '' }, todos) : null,
+    opciones.map((o) => h('option', { value: o.id, selected: o.id === valor }, o.nombre)));
+  return h('label', { class: 'campo-grupo', for: sid }, h('span', { class: 'campo-etiqueta' }, etiqueta), s);
+}
+
+export function pestanas(items, activo, alCambiar) {
+  return h('div', { class: 'pestanas', role: 'tablist' }, items.map((it) => h('button', {
+    type: 'button', role: 'tab', 'aria-selected': it.id === activo ? 'true' : 'false', class: `pestana ${it.id === activo ? 'activa' : ''}`,
+    onclick: () => alCambiar(it.id),
+  }, it.nombre)));
+}

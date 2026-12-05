@@ -1,0 +1,183 @@
+// Validaciones de calidad sobre toda la información publicada.
+import { continuidadBancaria, diasCubiertos, mesesDeRango, estadoCobertura } from './consultas.js';
+
+const enCobertura = (fecha, iv) => iv.some(([a, b]) => fecha >= a && fecha <= b);
+
+export function revisarCalidad(m, config) {
+  const r = [];
+  const add = (x) => r.push({ nivel: 'advertencia', n: 0, monto: null, filas: [], ...x });
+
+  // 1. Series sin configurar
+  const sinSerieV = m.ventas.docs.filter((d) => !d.serieConfigurada);
+  const sinSerieC = m.compras.items.filter((d) => !d.serieConfigurada);
+  add({
+    id: 'series', titulo: 'Series de documento sin configurar', nivel: sinSerieV.length + sinSerieC.length ? 'advertencia' : 'ok',
+    n: sinSerieV.length + sinSerieC.length, filas: [...sinSerieV, ...sinSerieC],
+    regla: 'Cada serie debe tener un tipo (factura, nota crédito, ajuste…) en Configuración. Sin configurar, el tipo se deduce del signo del valor.',
+  });
+
+  // 2. Documentos de compra sin detalle de líneas
+  const sinLin = m.compras.items.filter((x) => x.sinLineas);
+  add({
+    id: 'sin_lineas', titulo: 'Documentos de compra sin detalle por referencia', nivel: sinLin.length ? 'advertencia' : 'ok',
+    n: sinLin.length, monto: sinLin.reduce((a, x) => a + x.valor, 0), filas: sinLin,
+    regla: 'Están en el archivo por documento pero no en el detalle. Se incluyen con su base en la categoría «Sin detalle de líneas».',
+  });
+
+  // 3. Detalle sin documento (solo dentro del período cubierto por el archivo por documento)
+  const ivDoc = m.cobertura.comprasDocumento;
+  const detSinDoc = m.compras.docs.filter((d) => !d.enArchivoDocumento && ivDoc.length && enCobertura(d.fecha, ivDoc));
+  add({
+    id: 'det_sin_doc', titulo: 'Documentos del detalle de compras que no están en el archivo por documento', nivel: detSinDoc.length ? 'advertencia' : 'ok',
+    n: detSinDoc.length, monto: detSinDoc.reduce((a, x) => a + x.valor, 0), filas: detSinDoc,
+    regla: 'Se comparan los documentos con fecha dentro del período del archivo por documento.',
+  });
+
+  // 4. Diferencias entre la suma del detalle y la base del documento
+  const dif = m.compras.docs.filter((d) => d.diferencia !== null && Math.abs(d.diferencia) > 2);
+  add({
+    id: 'dif_det_doc', titulo: 'Diferencias entre el detalle y la base del documento de compra', nivel: dif.length ? 'advertencia' : 'ok',
+    n: dif.length, monto: dif.reduce((a, x) => a + x.diferencia, 0), filas: dif,
+    regla: 'Suma de las referencias del documento menos su «Base Imponible» (tolerancia: 2 pesos). El tablero usa la suma del detalle.',
+  });
+
+  // 5. Entradas sin factura
+  const sf = m.compras.sinFactura;
+  add({
+    id: 'sin_factura', titulo: 'Entradas de almacén sin factura', nivel: sf.length ? 'info' : 'ok',
+    n: sf.length, monto: sf.reduce((a, x) => a + x.valor, 0), filas: sf,
+    regla: 'Filas del detalle sin serie o con número de factura −1. No suman a compras.',
+  });
+
+  // 6. Terceros con nombres distintos
+  const nombres = new Map();
+  for (const x of [...m.ventas.docs, ...m.compras.items, ...m.compras.sinFactura]) {
+    if (!x.nombreOriginal) continue;
+    const s = nombres.get(x.terceroId) || new Set();
+    s.add(x.nombreOriginal.trim());
+    nombres.set(x.terceroId, s);
+  }
+  const inconsist = [...nombres.entries()].filter(([, s]) => s.size > 1).map(([id, s]) => ({ terceroId: id, identificacion: id.replace(/^[A-Z]+:/, ''), nombres: [...s].join(' | '), variantes: s.size }));
+  add({
+    id: 'nombres', titulo: 'Clientes o proveedores con nombres escritos de varias formas', nivel: inconsist.length ? 'info' : 'ok',
+    n: inconsist.length, filas: inconsist, columnasPropias: true,
+    regla: 'Mismo NIT (clientes) o código (proveedores) con nombres distintos. El tablero agrupa por identificación y muestra el nombre más frecuente.',
+  });
+
+  // 7. Valores con signo inesperado
+  const signo = [...m.ventas.docs, ...m.compras.items].filter((x) => (x.tipoDoc === 'factura' && x.valor < 0) || ((x.tipoDoc === 'nota_credito' || x.tipoDoc === 'ajuste') && x.valor > 0));
+  add({
+    id: 'signo', titulo: 'Facturas con valor negativo o notas/ajustes con valor positivo', nivel: signo.length ? 'advertencia' : 'ok',
+    n: signo.length, monto: signo.reduce((a, x) => a + x.valor, 0), filas: signo,
+    regla: 'Las notas crédito y ajustes deben venir en negativo y las facturas en positivo. Revise la serie o el archivo.',
+  });
+
+  // 8. Productos sin línea (ventas por artículo)
+  if (m.ventas.tieneDetalle) {
+    const sl = m.ventas.lineas.filter((x) => x.linea === 'Sin línea');
+    add({
+      id: 'sin_linea', titulo: 'Productos vendidos sin línea', nivel: sl.length ? 'advertencia' : 'ok', n: sl.length,
+      monto: sl.reduce((a, x) => a + x.valor, 0), filas: sl,
+      regla: 'La línea se toma del archivo; si falta, de las reglas de Configuración. Los no asignados quedan «Sin línea».',
+    });
+  }
+
+  // 8b. Inventario: último corte, referencias sin línea y existencias negativas
+  if (m.inventario?.items.length) {
+    const ult = m.inventario.cortes[m.inventario.cortes.length - 1];
+    const delCorte = m.inventario.items.filter((x) => x.corte === ult);
+    const sl = delCorte.filter((x) => x.origenLinea === 'sin');
+    add({
+      id: 'inv_sin_linea', titulo: `Inventario del ${ult.split('-').reverse().join('/')}: referencias sin línea`, nivel: sl.length ? 'advertencia' : 'ok', n: sl.length,
+      monto: sl.reduce((a, x) => a + (x.valoracion || 0), 0), filas: sl,
+      regla: 'Cada referencia del inventario toma la línea del catálogo maestro (Configuración → Línea por referencia) o de las reglas por prefijo.',
+    });
+    const neg = delCorte.filter((x) => typeof x.existencia === 'number' && x.existencia < 0);
+    add({
+      id: 'inv_negativo', titulo: `Inventario del ${ult.split('-').reverse().join('/')}: existencias negativas`, nivel: neg.length ? 'advertencia' : 'ok', n: neg.length,
+      monto: neg.reduce((a, x) => a + (x.valoracion || 0), 0), filas: neg,
+      regla: 'Referencias con existencia menor que cero en el archivo de inventario. Se muestran tal como vienen; conviene revisarlas en el sistema de inventario.',
+    });
+  }
+
+  // 9. Meses sin datos dentro del período disponible
+  for (const [fuente, titulo] of [['ventas', 'ventas'], ['compras', 'compras']]) {
+    const iv = m.cobertura[fuente];
+    if (!iv.length) {
+      add({ id: `sin_${fuente}`, titulo: `No hay información de ${titulo} publicada`, nivel: 'advertencia', regla: 'Cargue los archivos correspondientes.' });
+      continue;
+    }
+    const meses = mesesDeRango(iv[0][0], iv[iv.length - 1][1]);
+    const faltan = meses.map((ym) => {
+      const [y, mo] = ym.split('-').map(Number);
+      const fin = new Date(Date.UTC(y, mo, 0)).getUTCDate();
+      const desde = ym === iv[0][0].slice(0, 7) ? iv[0][0] : `${ym}-01`;
+      const hasta = ym === iv[iv.length - 1][1].slice(0, 7) ? iv[iv.length - 1][1] : `${ym}-${String(fin).padStart(2, '0')}`;
+      return { mes: ym, ...estadoCobertura(iv, desde, hasta), desde, hasta };
+    }).filter((x) => x.estado !== 'completo');
+    add({
+      id: `cobertura_${fuente}`, titulo: `Meses sin información completa de ${titulo}`, nivel: faltan.length ? 'advertencia' : 'ok',
+      n: faltan.length, filas: faltan, columnasPropias: true,
+      regla: 'Se compara el período declarado de cada carga publicada contra los días de cada mes.',
+    });
+  }
+
+  // 10. Fechas de corte distintas entre módulos
+  if (m.fechaCorte.ventas && m.fechaCorte.compras && m.fechaCorte.ventas !== m.fechaCorte.compras) {
+    add({
+      id: 'cortes', titulo: 'Ventas y compras tienen fechas de corte distintas', nivel: 'info',
+      descripcion: `Ventas hasta ${m.fechaCorte.ventas}; compras hasta ${m.fechaCorte.compras}.`,
+      regla: 'Al comparar ventas con compras, use un período cubierto por ambas fuentes.',
+    });
+  }
+
+  // 11. Continuidad bancaria
+  const cont = continuidadBancaria(m.bancos.extractos, config.umbrales?.tolerancia_saldos ?? 1);
+  add({
+    id: 'bancos', titulo: 'Continuidad de saldos bancarios', nivel: !m.bancos.extractos.length ? 'info' : (cont.length ? 'advertencia' : 'ok'),
+    n: cont.length, filas: cont, columnasPropias: true,
+    descripcion: m.bancos.extractos.length ? '' : 'No se han cargado extractos bancarios.',
+    regla: 'El saldo inicial de cada extracto debe coincidir con el saldo final del extracto anterior de la misma cuenta, sin períodos faltantes.',
+  });
+
+  // 12. Cuadre de cada carga contra la fila de total del archivo
+  const cuadres = m.cargas.filter((c) => c.resumen && typeof c.resumen.total_control === 'number').map((c) => ({
+    archivo: c.archivo, tipo: c.tipo, total_archivo: c.resumen.total_control, suma_cargada: c.resumen.suma, excluidas: c.resumen.suma_excluidas || 0,
+    diferencia: c.resumen.diferencia_control,
+  }));
+  // Inventario: también se cuadran las existencias contra la fila de totales.
+  for (const c of m.cargas.filter((x) => typeof x.resumen?.total_control_cantidad === 'number')) {
+    cuadres.push({ archivo: c.archivo, tipo: `${c.tipo} (existencias)`, total_archivo: c.resumen.total_control_cantidad, suma_cargada: c.resumen.suma_cantidad,
+      excluidas: c.resumen.suma_cantidad_excluidas || 0, diferencia: Math.round(c.resumen.diferencia_control_cantidad * 100) / 100 });
+  }
+  const descuadres = cuadres.filter((c) => Math.abs(c.diferencia) > 1);
+  add({
+    id: 'cuadre', titulo: 'Cuadre de cada archivo contra su fila de totales', nivel: descuadres.length ? 'advertencia' : (cuadres.length ? 'ok' : 'info'),
+    n: descuadres.length, filas: cuadres, columnasPropias: true,
+    regla: 'Suma de los registros leídos (incluidos los excluidos por error) frente a la fila de totales que trae el archivo.',
+  });
+
+  // 13. Huecos de numeración por serie (informativo)
+  const huecos = [];
+  const porSerie = new Map();
+  for (const d of [...m.ventas.docs, ...m.compras.docs]) {
+    const n = Number(d.numero);
+    if (!Number.isInteger(n) || n <= 0) continue;
+    const k = `${d.serie}|${d.fecha.slice(0, 4)}`;
+    if (!porSerie.has(k)) porSerie.set(k, []);
+    porSerie.get(k).push(n);
+  }
+  for (const [k, nums] of porSerie) {
+    const u = [...new Set(nums)].sort((a, b) => a - b);
+    const faltan = u[u.length - 1] - u[0] + 1 - u.length;
+    if (faltan > 0) { const [serie, anio] = k.split('|'); huecos.push({ serie, anio, desde: u[0], hasta: u[u.length - 1], documentos: u.length, numeros_sin_uso: faltan }); }
+  }
+  add({
+    id: 'numeracion', titulo: 'Números de documento sin uso dentro de cada serie', nivel: 'info', n: huecos.length, filas: huecos, columnasPropias: true,
+    regla: 'Informativo: puede corresponder a documentos anulados o a otros tipos que no vienen en el archivo.',
+  });
+
+  return r;
+}
+
+export { diasCubiertos };

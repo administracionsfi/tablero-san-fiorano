@@ -1,0 +1,18 @@
+# Este repositorio es público: solo lleva el código del tablero.
+# Nunca subir datos de la empresa (Excel, PDF, CSV, respaldos) aunque se copien aquí por error.
+*.xlsx
+*.XLSX
+*.xls
+*.XLS
+*.xlsm
+*.csv
+*.pdf
+*.PDF
+*.zip
+*.json
+*.sql
+*.env
+.env*
+Thumbs.db
+desktop.ini
+.DS_Store
