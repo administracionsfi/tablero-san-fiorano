@@ -120,6 +120,8 @@ button { font: inherit; }
 .barra-contexto { background: #fff; border-bottom: 1px solid var(--gris-2); padding: .8rem 1.4rem .6rem; }
 .filtros-periodo { display: flex; flex-wrap: wrap; gap: .6rem; align-items: flex-end; }
 .filtros-periodo > .campo-grupo { width: 150px; }
+/* El cliente ocupa el espacio libre de la fila (los nombres son largos); si no cabe, pasa a la siguiente. */
+.filtros-periodo > .campo-cliente { width: auto; flex: 1 1 240px; max-width: 360px; }
 .filtros-botones { display: flex; gap: .5rem; margin-left: auto; flex-wrap: wrap; }
 .filtros-avanzados { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: .6rem; margin-top: .7rem; padding-top: .7rem; border-top: 1px dashed var(--gris-3); }
 .chips { display: flex; flex-wrap: wrap; gap: .35rem; margin-top: .6rem; }
@@ -363,6 +365,7 @@ summary { cursor: pointer; font-weight: 600; color: var(--vino); padding: .3rem 
   .contenido { padding: .9rem .8rem 6rem; }
   .barra-contexto { padding: .7rem .8rem .5rem; }
   .filtros-periodo > .campo-grupo { width: calc(50% - .3rem); }
+  .filtros-periodo > .campo-cliente { flex: 1 1 100%; max-width: none; }
   .filtros-botones { width: 100%; margin-left: 0; }
   .filtros-botones .btn { flex: 1; }
   .meta-contexto { font-size: .72rem; }

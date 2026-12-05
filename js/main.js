@@ -323,18 +323,9 @@ function pintarBarra() {
   const m = app.modelo;
   const L = m.listas;
   const set = (k) => (v) => ctx.setFiltros({ [k]: v });
-  const avanzados = ['cliente', 'proveedor', 'vendedor', 'linea', 'producto', 'grupo', 'categoria', 'banco', 'cuenta'].filter((k) => f[k]).length;
+  // El cliente va en la fila principal; «Más filtros» cuenta solo los que están dentro del panel.
+  const avanzados = ['proveedor', 'vendedor', 'linea', 'producto', 'grupo', 'categoria', 'banco', 'cuenta'].filter((k) => f[k]).length;
   const abierto = leerPreferencia('filtros_abiertos', false);
-
-  const periodo = h('div', { class: 'filtros-periodo' },
-    selector({ etiqueta: 'Año', opciones: m.anios.map((a) => ({ id: a, nombre: a })), valor: f.anio, alCambiar: set('anio') }),
-    selector({ etiqueta: 'Mes', opciones: MESES.map((n, i) => ({ id: String(i + 1).padStart(2, '0'), nombre: n[0].toUpperCase() + n.slice(1) })), valor: f.mes, alCambiar: set('mes') }),
-    h('label', { class: 'campo-grupo' }, h('span', { class: 'campo-etiqueta' }, 'Desde'), h('input', { type: 'date', class: 'campo', value: f.desde, onchange: (e) => set('desde')(e.target.value) })),
-    h('label', { class: 'campo-grupo' }, h('span', { class: 'campo-etiqueta' }, 'Hasta'), h('input', { type: 'date', class: 'campo', value: f.hasta, onchange: (e) => set('hasta')(e.target.value) })),
-    h('div', { class: 'filtros-botones' },
-      h('button', { type: 'button', class: 'btn btn-sec', 'aria-expanded': String(abierto), onclick: () => { guardarPreferencia('filtros_abiertos', !abierto); pintarBarra(); } },
-        `Más filtros${avanzados ? ` (${avanzados})` : ''}`),
-      h('button', { type: 'button', class: 'btn btn-pri-borde', onclick: () => ctx.setFiltros({ ...FILTROS_VACIOS, anio: predeterminadoAnio() }) }, 'Restablecer filtros')));
 
   const sinDetalle = !m.ventas.tieneDetalle;
   const nombreVista = VISTAS.find((v) => v.id === app.vista)?.nombre || '';
@@ -346,8 +337,21 @@ function pintarBarra() {
     el.appendChild(h('small', { class: 'campo-no-aplica-nota' }, `No aplica en ${nombreVista}`));
     return el;
   };
+  const campoCliente = selectorBuscable({ etiqueta: 'Cliente', opciones: L.clientes, valor: f.cliente, alCambiar: set('cliente'), placeholder: 'Todos los clientes' });
+  campoCliente.classList.add('campo-cliente');
+
+  const periodo = h('div', { class: 'filtros-periodo' },
+    selector({ etiqueta: 'Año', opciones: m.anios.map((a) => ({ id: a, nombre: a })), valor: f.anio, alCambiar: set('anio') }),
+    selector({ etiqueta: 'Mes', opciones: MESES.map((n, i) => ({ id: String(i + 1).padStart(2, '0'), nombre: n[0].toUpperCase() + n.slice(1) })), valor: f.mes, alCambiar: set('mes') }),
+    h('label', { class: 'campo-grupo' }, h('span', { class: 'campo-etiqueta' }, 'Desde'), h('input', { type: 'date', class: 'campo', value: f.desde, onchange: (e) => set('desde')(e.target.value) })),
+    h('label', { class: 'campo-grupo' }, h('span', { class: 'campo-etiqueta' }, 'Hasta'), h('input', { type: 'date', class: 'campo', value: f.hasta, onchange: (e) => set('hasta')(e.target.value) })),
+    marcar('cliente', campoCliente),
+    h('div', { class: 'filtros-botones' },
+      h('button', { type: 'button', class: 'btn btn-sec', 'aria-expanded': String(abierto), onclick: () => { guardarPreferencia('filtros_abiertos', !abierto); pintarBarra(); } },
+        `Más filtros${avanzados ? ` (${avanzados})` : ''}`),
+      h('button', { type: 'button', class: 'btn btn-pri-borde', onclick: () => ctx.setFiltros({ ...FILTROS_VACIOS, anio: predeterminadoAnio() }) }, 'Restablecer filtros')));
+
   const panel = abierto ? h('div', { class: 'filtros-avanzados' },
-    marcar('cliente', selectorBuscable({ etiqueta: 'Cliente', opciones: L.clientes, valor: f.cliente, alCambiar: set('cliente') })),
     marcar('proveedor', selectorBuscable({ etiqueta: 'Proveedor', opciones: L.proveedores, valor: f.proveedor, alCambiar: set('proveedor') })),
     marcar('vendedor', selector({ etiqueta: `Vendedor${sinDetalle ? ' (sin datos)' : ''}`, opciones: L.vendedores, valor: f.vendedor, alCambiar: set('vendedor') })),
     marcar('linea', selector({ etiqueta: 'Línea', opciones: L.lineas, valor: f.linea, alCambiar: set('linea') })),
@@ -389,7 +393,7 @@ function pintarBarra() {
   // En celular los controles se pliegan para que las cifras queden a la vista; los filtros activos,
   // la fecha de corte, la cobertura y la última actualización siguen visibles debajo.
   const movilAbierto = leerPreferencia('filtros_movil_abiertos', false);
-  const activos = avanzados + (f.mes ? 1 : 0) + (f.desde || f.hasta ? 1 : 0);
+  const activos = avanzados + (f.cliente ? 1 : 0) + (f.mes ? 1 : 0) + (f.desde || f.hasta ? 1 : 0);
   const botonMovil = h('button', {
     type: 'button', class: 'btn btn-sec btn-filtros-movil', 'aria-expanded': String(movilAbierto), 'aria-controls': 'controles-filtro',
     onclick: () => { guardarPreferencia('filtros_movil_abiertos', !movilAbierto); pintarBarra(); },
