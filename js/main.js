@@ -40,6 +40,8 @@ const VISTAS = [
   { id: 'configuracion', nombre: 'Configuración', icono: '⚙', mod: vConfig, gestion: true },
 ];
 
+const CLAVE_MENU = 'sf_menu_contraido'; // localStorage: '1' = menú lateral solo con íconos
+
 const ETIQUETAS_FILTRO = { cliente: 'Cliente', proveedor: 'Proveedor', vendedor: 'Vendedor', linea: 'Línea', producto: 'Producto', grupo: 'Compras o gastos', categoria: 'Categoría de compra', banco: 'Banco', cuenta: 'Cuenta' };
 const NOMBRE_MODULO = { ventas: 'ventas', compras: 'compras', bancos: 'bancos', inventario: 'inventario' };
 // «ventas, compras e inventario»
@@ -228,8 +230,8 @@ function pantallaNuevaClave() {
 function montarEstructura() {
   limpiar(app.raiz);
   const vistas = VISTAS.filter((v) => !v.gestion || ctx.esGestion);
-  const nav = h('nav', { class: 'nav-lateral', 'aria-label': 'Secciones' }, h('ul', null, vistas.map((v) => h('li', null,
-    h('a', { href: `#/${v.id}`, class: 'nav-enlace', dataset: { vista: v.id } }, h('span', { class: 'nav-icono', 'aria-hidden': 'true' }, v.icono), h('span', null, v.nombre))))));
+  const nav = h('nav', { class: 'nav-lateral', id: 'nav-lateral', 'aria-label': 'Secciones' }, h('ul', null, vistas.map((v) => h('li', null,
+    h('a', { href: `#/${v.id}`, class: 'nav-enlace', dataset: { vista: v.id } }, h('span', { class: 'nav-icono', 'aria-hidden': 'true' }, v.icono), h('span', { class: 'nav-texto' }, v.nombre))))));
   const masItems = vistas.filter((v) => !v.movil);
   const navMovil = h('nav', { class: 'nav-movil', 'aria-label': 'Secciones principales' },
     vistas.filter((v) => v.movil).map((v) => h('a', { href: `#/${v.id}`, class: 'nav-movil-enlace', dataset: { vista: v.id }, 'aria-label': v.nombre }, h('span', { 'aria-hidden': 'true', class: 'nav-icono' }, v.icono), h('span', { 'aria-hidden': 'true' }, v.nombreMovil || v.nombre))),
@@ -238,8 +240,28 @@ function montarEstructura() {
         h('a', { href: `#/${v.id}`, class: 'nav-enlace', onclick: () => cerrar() }, h('span', { class: 'nav-icono', 'aria-hidden': 'true' }, v.icono), v.nombre)))) });
     } }, h('span', { 'aria-hidden': 'true', class: 'nav-icono' }, '⋯'), h('span', null, 'Más')));
 
+  // Menú lateral encogible (computador), como en Gmail: el botón de tres rayas lo deja solo con íconos y amplía el
+  // espacio del contenido; la preferencia se recuerda en este navegador. En celular se usa la barra inferior.
+  const cuerpo = h('div', { class: 'cuerpo' });
+  const btnMenu = h('button', { type: 'button', class: 'btn-menu', 'aria-controls': 'nav-lateral' },
+    [1, 2, 3].map(() => h('span', { class: 'btn-menu-raya', 'aria-hidden': 'true' })));
+  const aplicarMenu = (contraido) => {
+    cuerpo.classList.toggle('menu-contraido', contraido);
+    const texto = contraido ? 'Ampliar el menú lateral' : 'Contraer el menú lateral';
+    btnMenu.setAttribute('aria-expanded', String(!contraido));
+    btnMenu.setAttribute('aria-label', texto);
+    btnMenu.title = texto;
+  };
+  btnMenu.addEventListener('click', () => {
+    const contraido = !cuerpo.classList.contains('menu-contraido');
+    aplicarMenu(contraido);
+    try { localStorage.setItem(CLAVE_MENU, contraido ? '1' : '0'); } catch { /* sin almacenamiento: solo esta sesión */ }
+  });
+  aplicarMenu((() => { try { return localStorage.getItem(CLAVE_MENU) === '1'; } catch { return false; } })());
+
   const rolTxt = ctx.esGestion ? 'Gestión' : 'Consulta';
   const cab = h('header', { class: 'cabecera' },
+    btnMenu,
     h('a', { href: '#/resumen', class: 'cab-marca', 'aria-label': 'Ir al resumen' }, h('img', { src: 'assets/logo.png', alt: 'SEN ÍNTIMO', class: 'logo-cab' })),
     // En celular se muestra «San Fiorano» para que la cabecera quede en una línea.
     h('div', { class: 'cab-titulo' }, h('span', { class: 'cab-empresa' }, h('span', { class: 'cab-empresa-pre' }, 'Industrias '), 'San Fiorano'), h('span', { class: 'cab-sub' }, 'Tablero ejecutivo · ventas, compras, bancos e inventario')),
@@ -252,11 +274,12 @@ function montarEstructura() {
 
   app.barra = h('div', { class: 'barra-contexto' });
   app.contenido = h('main', { class: 'contenido', id: 'contenido', tabindex: '-1' });
+  cuerpo.append(nav, h('div', { class: 'columna' }, app.barra, app.contenido));
   // append() convierte null en el texto «null»: sin franja de modo (servidor) no se agrega nada.
   app.raiz.append(...[
     app.almacen.etiquetaModo ? h('div', { class: 'banda-modo', role: 'note', title: app.almacen.etiquetaModo }, app.almacen.etiquetaModo) : null,
     cab,
-    h('div', { class: 'cuerpo' }, nav, h('div', { class: 'columna' }, app.barra, app.contenido)),
+    cuerpo,
     navMovil].filter(Boolean));
   // La altura de la cabecera fija varía (celular, nombre largo): el índice de secciones y los anclajes se ubican debajo.
   const fijarAltoCab = () => document.documentElement.style.setProperty('--alto-cab', `${cab.offsetHeight}px`);

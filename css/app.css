@@ -33,6 +33,7 @@
   --fuente: 'Poppins', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --fuente-titulo: 'Quicksand', 'Poppins', system-ui, sans-serif;
   --nav-ancho: 232px;
+  --nav-ancho-contraido: 64px;
 }
 * { box-sizing: border-box; }
 html { -webkit-text-size-adjust: 100%; }
@@ -107,9 +108,24 @@ button { font: inherit; }
 .insignia-info { background: var(--info-fondo); color: var(--info); }
 .insignia-advertencia { background: var(--aviso-fondo); color: var(--aviso); }
 .cuerpo { display: flex; align-items: flex-start; }
-.nav-lateral { position: sticky; top: var(--alto-cab, 63px); width: var(--nav-ancho); flex-shrink: 0; height: calc(100vh - var(--alto-cab, 63px)); overflow-y: auto; background: #fff; border-right: 1px solid var(--gris-2); padding: .8rem .6rem; }
+.nav-lateral { position: sticky; top: var(--alto-cab, 63px); width: var(--nav-ancho); flex-shrink: 0; height: calc(100vh - var(--alto-cab, 63px)); overflow-x: hidden; overflow-y: auto; background: #fff; border-right: 1px solid var(--gris-2); padding: .8rem .6rem; transition: width .18s ease, margin-right .18s ease, box-shadow .18s ease; }
 .nav-lateral ul, .lista-mas { list-style: none; margin: 0; padding: 0; }
 .nav-enlace { display: flex; align-items: center; gap: .65rem; padding: .55rem .75rem; border-radius: 8px; color: var(--gris-9); text-decoration: none; font-weight: 500; }
+.nav-lateral .nav-enlace { white-space: nowrap; }
+.nav-texto { transition: opacity .12s ease; }
+/* Botón de tres rayas (computador): contrae el menú lateral a solo íconos y amplía el contenido, como en Gmail. */
+.btn-menu { display: inline-flex; flex-direction: column; justify-content: center; gap: 4px; flex-shrink: 0; width: 40px; height: 40px; padding: 0 10px; margin-left: -.45rem; border: 0; border-radius: 50%; background: none; cursor: pointer; }
+.btn-menu:hover { background: var(--gris-2); }
+.btn-menu-raya { display: block; height: 2px; border-radius: 2px; background: var(--gris-9); }
+/* Contraído: franja de 64 px con los íconos centrados (.6rem + .75rem + 1.3rem + .75rem + .6rem = 64 px). Al pasar el
+   mouse (con una pausa breve, para no abrirse por accidente) o al recorrerlo con el teclado, se despliega ENCIMA del
+   contenido sin moverlo: el margen negativo deja ocupados solo los 64 px. */
+.menu-contraido .nav-lateral { width: var(--nav-ancho-contraido); }
+.menu-contraido .nav-lateral .nav-texto { opacity: 0; }
+.menu-contraido .nav-lateral:hover, .menu-contraido .nav-lateral:has(:focus-visible) { width: var(--nav-ancho); margin-right: calc(var(--nav-ancho-contraido) - var(--nav-ancho)); z-index: 26; box-shadow: 6px 0 18px rgba(29, 29, 27, .12); }
+.menu-contraido .nav-lateral:hover { transition-delay: .2s; }
+.menu-contraido .nav-lateral:hover .nav-texto, .menu-contraido .nav-lateral:has(:focus-visible) .nav-texto { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .nav-lateral, .nav-texto { transition: none; } }
 .nav-enlace:hover { background: var(--gris-1); }
 .nav-enlace[aria-current="page"] { background: #FDECEB; color: var(--rojo-osc); }
 .nav-icono { width: 1.3rem; text-align: center; font-size: 1.05rem; }
@@ -353,7 +369,7 @@ summary { cursor: pointer; font-weight: 600; color: var(--vino); padding: .3rem 
 }
 @media (max-width: 860px) {
   body { font-size: 15px; }
-  .nav-lateral { display: none; }
+  .nav-lateral, .btn-menu { display: none; }
   .cabecera { padding: .45rem .8rem; gap: .6rem; }
   .logo-cab { height: 30px; }
   .cab-sub, .cab-nombre { display: none; }
@@ -489,7 +505,7 @@ body::after {
 }
 @media print {
   body::after { display: none; }
-  .nav-lateral, .nav-movil, .barra-contexto .filtros, .btn-filtros-movil, .banda-modo, .tabla-barra, .tabla-pie, .indice-secciones, .meta-movil { display: none !important; }
+  .nav-lateral, .btn-menu, .nav-movil, .barra-contexto .filtros, .btn-filtros-movil, .banda-modo, .tabla-barra, .tabla-pie, .indice-secciones, .meta-movil { display: none !important; }
   .tarjeta, .kpi { box-shadow: none; border: 1px solid var(--gris-3); }
   .tabla-contenedor { max-height: none !important; overflow: visible !important; }
 }
