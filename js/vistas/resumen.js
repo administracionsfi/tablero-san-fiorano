@@ -100,7 +100,8 @@ export function render(raiz, ctx) {
       titulo: `${series.map((s) => s.nombre).join(', ').replace(/, ([^,]*)$/, ' y $1')} por mes, sin IVA`, etiquetas: etiquetasMes(meses), series,
       alClic: (i, ds) => {
         const s = ds === null || ds === undefined ? null : series[ds];
-        ctx.irA(s?.grupo ? 'compras' : 'ventas', { filtros: { anio: meses[i].slice(0, 4), mes: meses[i].slice(5), ...(s?.grupo ? { grupo: s.grupo } : {}) } });
+        // Un segmento de compras o de gastos abre su sección (Compras o Gastos) en ese mes.
+        ctx.irA(s?.grupo ? ctx.vistaDeGrupo(s.grupo) : 'ventas', { filtros: { anio: meses[i].slice(0, 4), mes: meses[i].slice(5) } });
       },
       nota: [leyendaCobertura(sv) && `Ventas — ${leyendaCobertura(sv)}`, notaCompras].filter(Boolean).join(' ') || null,
     })));
@@ -133,7 +134,11 @@ export function render(raiz, ctx) {
       rkC.length ? tabla({ columnas: colsRk('Cliente'), filas: rkC, buscar: false, totales: false, porPagina: 5, leyenda: 'Principales clientes',
         alClic: (r) => ctx.detalle({ titulo: `Documentos de ${r.nombre}`, formula: 'Documentos de venta del cliente en el período', columnas: COLS_VENTAS_DOC, filas: r.items, nombre: 'cliente' }) })
         : vacio(c.cv.disponible ? 'Sin ventas en el período.' : c.cv.motivo)),
-    tarjeta(`Principales proveedores (${TG.nombre})`, opc({ acciones: h('button', { type: 'button', class: 'btn-enlace', onclick: () => ctx.irA('compras', { seccion: 'proveedores' }) }, 'Ver todos') }),
+    // «Ver todos» lleva a la sección del grupo; con compras y gastos juntos, a cada una de las dos.
+    tarjeta(`Principales proveedores (${TG.nombre})`, opc({ acciones: f.grupo
+      ? h('button', { type: 'button', class: 'btn-enlace', onclick: () => ctx.irA(ctx.vistaDeGrupo(f.grupo), { seccion: 'proveedores' }) }, 'Ver todos')
+      : h('span', null, 'Ver todos en ', h('button', { type: 'button', class: 'btn-enlace', onclick: () => ctx.irA('compras', { seccion: 'proveedores' }) }, 'Compras'), ' · ',
+        h('button', { type: 'button', class: 'btn-enlace', onclick: () => ctx.irA('gastos', { seccion: 'proveedores' }) }, 'Gastos')) }),
       rkP.length ? tabla({ columnas: colsRk('Proveedor'), filas: rkP, buscar: false, totales: false, porPagina: 5, leyenda: 'Principales proveedores',
         alClic: (r) => ctx.detalle({ titulo: `${TG.titulo} — ${r.nombre}`, formula: 'Referencias y documentos de compra o gasto del proveedor en el período', columnas: COLS_COMPRAS_ITEM, filas: r.items, nombre: 'proveedor' }) })
         : vacio('Sin compras en el período.'))));

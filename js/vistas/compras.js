@@ -1,11 +1,11 @@
 // Módulo de compras.
 import { h } from '../util/dom.js';
 import { variacion, pct, moneda, monedaCorta, mesLargo } from '../util/formato.js';
-import { kpi, kpiPrincipal, tarjeta, opc, vacio, tabla, avisoCaja, avisoPlegable, notaPlegable, indiceSecciones, irASeccion, esMovil, MQ_MOVIL, pestanas } from '../ui/componentes.js';
+import { kpi, kpiPrincipal, tarjeta, opc, vacio, tabla, avisoCaja, avisoPlegable, notaPlegable, indiceSecciones, irASeccion, esMovil, MQ_MOVIL } from '../ui/componentes.js';
 import { grafico, COLORES, colorCategoria, leyendaCobertura } from '../ui/graficos.js';
 import { ranking, concentracion, agrupar, mesesDeRango, serieMensual, restarAnio, consultarCompras, filtrosParaRango, estadoCobertura, APLICA, textosGrupo, coberturaCompras, coberturaComprasDoc } from '../modelo/consultas.js';
 import { ORDEN_CATEGORIAS, GRUPOS_COMPRA, ORDEN_GRUPOS, grupoDeSerie } from '../modelo/config_defecto.js';
-import { comparativos, comparabilidadSinDetalle, difCoberturaGrupos, COLS_COMPRAS_ITEM, COLS_COMPRAS_DOC, etiquetasMes, rangoTexto } from './comunes.js';
+import { comparativos, comparabilidadSinDetalle, COLS_COMPRAS_ITEM, COLS_COMPRAS_DOC, etiquetasMes, rangoTexto } from './comunes.js';
 
 const ordenCat = (a, b) => {
   const ia = ORDEN_CATEGORIAS.indexOf(a), ib = ORDEN_CATEGORIAS.indexOf(b);
@@ -26,37 +26,38 @@ const textoAjustes = (v) => {
 let escuchaMovil = false;
 let ctxActual = null;
 
+// Secciones «Compras» y «Gastos»: la misma vista con el grupo fijo (ctx.f.grupo lo pone la sección, según la serie del
+// documento en Configuración → Series de documentos de compra).
 export function render(raiz, ctx) {
   const { m, f } = ctx;
   const T = textosGrupo(f.grupo);
+  const esGastos = f.grupo === 'gastos';
+  const otro = esGastos ? 'Compras' : 'Gastos';
+  const seriesDe = (g) => Object.entries(ctx.config.series_compras || {}).filter(([s]) => grupoDeSerie(s, ctx.config) === g).map(([s]) => s);
   // En celular la base de cálculo queda resumida en una línea (lo esencial) y se despliega al tocarla.
-  raiz.appendChild(h('div', { class: 'vista-cab' }, h('h1', null, 'Compras y gastos'),
-    notaPlegable('Base de cálculo: importe sin IVA por referencia. Compras y gastos no equivalen a pagos ni a costo de ventas.',
-      'Fuente: archivo de detalle por referencia. Las compras (de inventario) y los gastos se separan por la serie del documento, según Configuración → Series de documentos de compra. Los documentos que no aparecen en el detalle se incluyen con su base imponible en «Sin detalle de líneas». No se calcula margen.')));
-  if (!m.compras.items.length && !m.compras.sinFactura.length) { raiz.appendChild(vacio('No hay compras publicadas.')); return; }
-  // Selector de grupo: es el filtro global «Compras o gastos» (se conserva al cambiar de sección y va en las descargas).
-  raiz.appendChild(pestanas([{ id: '', nombre: 'Compras y gastos' }, ...m.listas.grupos.map((g) => ({ id: g.id, nombre: g.id === 'sin_grupo' ? 'Sin grupo' : g.nombre }))],
-    f.grupo || '', (id) => ctx.setFiltros({ grupo: id })));
+  raiz.appendChild(h('div', { class: 'vista-cab' }, h('h1', null, T.titulo),
+    notaPlegable(`Base de cálculo: importe sin IVA por referencia. ${esGastos ? 'Los gastos no equivalen' : 'Las compras no equivalen'} a pagos ni a costo de ventas.`,
+      `Fuente: archivo de detalle por referencia. Esta sección muestra solo los documentos de las series del grupo «${GRUPOS_COMPRA[f.grupo] || T.titulo}» (${seriesDe(f.grupo).join(', ') || 'ninguna configurada'}), según Configuración → Series de documentos de compra, incluidas sus devoluciones y notas. ${esGastos ? 'Las compras de inventario' : 'Los gastos'} están en la sección «${otro}». Los documentos que no aparecen en el detalle se incluyen con su base imponible en «Sin detalle de líneas». No se calcula margen.`)));
+  if (!m.compras.items.length && !m.compras.sinFactura.length) { raiz.appendChild(vacio('No hay compras ni gastos publicados.')); return; }
   // Al cruzar el ancho de celular se vuelve a dibujar la vista (el gráfico cambia de formato). Un solo oyente por sesión.
   ctxActual = ctx;
   if (!escuchaMovil && window.matchMedia) {
     escuchaMovil = true;
-    window.matchMedia(MQ_MOVIL).addEventListener?.('change', () => { if (/^#\/compras/.test(location.hash)) ctxActual.setFiltros({}); });
+    window.matchMedia(MQ_MOVIL).addEventListener?.('change', () => { if (/^#\/(compras|gastos)/.test(location.hash)) ctxActual.setFiltros({}); });
+  }
+
+  // Documentos de series sin grupo: no figuran ni en Compras ni en Gastos. Se avisa para no perderlos de vista.
+  const sinGrupo = consultarCompras(m, { ...f, grupo: 'sin_grupo' }).items;
+  if (sinGrupo.length) {
+    const series = [...new Set(sinGrupo.map((x) => x.serie).filter(Boolean))].sort();
+    raiz.appendChild(h('div', { class: 'caja caja-aviso', role: 'note' },
+      `${new Set(sinGrupo.map((x) => x.docK)).size.toLocaleString('es-CO')} documento(s) de series sin grupo asignado (${series.join(', ') || 'sin serie'}), por ${monedaCorta(sinGrupo.reduce((a, x) => a + x.valor, 0))}, no se muestran ni en Compras ni en Gastos. Asigne su grupo en Configuración → Series de documentos de compra. `,
+      h('button', { type: 'button', class: 'btn-enlace', onclick: () => ctx.detalle({ titulo: 'Documentos de series sin grupo', formula: 'Líneas de documentos cuya serie no tiene grupo en Configuración', columnas: COLS_COMPRAS_ITEM, filas: sinGrupo, nombre: 'sin_grupo' }) }, 'Ver documentos')));
   }
 
   const ajenos = Object.keys(FILTROS_AJENOS).filter((k) => f[k] && !APLICA[k].includes('compras'));
   if (ajenos.length) {
     raiz.appendChild(avisoCaja(`${ajenos.length === 1 ? 'El filtro' : 'Los filtros'} de ${ajenos.map((k) => FILTROS_AJENOS[k].toLowerCase()).join(' y ')} no ${ajenos.length === 1 ? 'aplica' : 'aplican'} a compras: no existe una relación documentada con las compras, así que las cifras de esta sección no ${ajenos.length === 1 ? 'lo consideran' : 'los consideran'}.`, 'info'));
-  }
-
-  // Compras de inventario y gastos con períodos cargados distintos: «Compras y gastos» usa el período común.
-  const difGrupos = f.grupo ? null : difCoberturaGrupos(m, f);
-  if (difGrupos) {
-    raiz.appendChild(h('div', { class: 'caja caja-aviso', role: 'note' }, difGrupos.base, ' ',
-      difGrupos.hayComun ? `Sin elegir un grupo, todas las cifras de esta sección usan el período común (${difGrupos.comun}). Para ver un grupo hasta su último mes cargado:`
-        : 'En el período consultado no hay un tramo común, así que las cifras de compras y gastos juntos no están disponibles. Elija un grupo:', ' ',
-      h('button', { type: 'button', class: 'btn-enlace', onclick: () => ctx.setFiltros({ grupo: 'compras' }) }, 'Ver solo compras'), ' · ',
-      h('button', { type: 'button', class: 'btn-enlace', onclick: () => ctx.setFiltros({ grupo: 'gastos' }) }, 'Ver solo gastos')));
   }
 
   const c = comparativos(m, f);
@@ -121,7 +122,10 @@ export function render(raiz, ctx) {
   // ---- Índice de secciones
   const secciones = [{ id: 'sec-indicadores', nombre: 'Indicadores' }, c.rc ? { id: 'sec-evolucion', nombre: 'Evolución' } : null,
     { id: 'sec-categorias', nombre: 'Categorías' }, { id: 'sec-proveedores', nombre: 'Proveedores' }, { id: 'sec-referencias', nombre: 'Referencias' },
-    { id: 'sec-documentos', nombre: 'Documentos' }, { id: 'sec-sin-factura', nombre: 'Entradas sin factura' }].filter(Boolean);
+    // Las entradas de almacén sin factura son de inventario: solo se muestran en Compras.
+    { id: 'sec-documentos', nombre: 'Documentos' }, esGastos ? null : { id: 'sec-sin-factura', nombre: 'Entradas sin factura' }].filter(Boolean);
+  const pre = esGastos ? 'gastos' : 'compras'; // prefijo de los archivos descargados
+  const docTxt = esGastos ? 'Documentos de gasto' : 'Documentos de compra';
   raiz.appendChild(indiceSecciones(secciones));
 
   // ---- Indicadores: compras netas como cifra principal y su desglose; la comparación se explica una sola vez.
@@ -141,9 +145,8 @@ export function render(raiz, ctx) {
         h('button', { type: 'button', class: 'btn-enlace', onclick: () => det('Documentos sin detalle de líneas', 'Σ base imponible (archivo por documento) de los documentos que no aparecen en el detalle por referencia', sinDet, 'sin_detalle') }, 'Ver documentos')]
         : `ninguno; todos los documentos del archivo por documento tienen detalle de líneas.${parcialDoc}`);
 
-  // Sin filtro de grupo, compras de inventario y gastos se muestran por separado antes del total.
-  // La pestaña de arriba filtra toda la sección por grupo; la cifra abre el detalle que la compone.
-  const seriesDe = (g) => Object.entries(ctx.config.series_compras || {}).filter(([s]) => grupoDeSerie(s, ctx.config) === g).map(([s]) => s);
+  // Sin grupo fijo (no ocurre en las secciones Compras y Gastos), compras de inventario y gastos se muestran por separado
+  // antes del total; la cifra abre el detalle que la compone.
   const grupoKpi = (g) => {
     const its = items.filter((x) => (x.grupo || 'sin_grupo') === g);
     const v = nd(mc.grupos[g]?.netas ?? 0);
@@ -163,17 +166,17 @@ export function render(raiz, ctx) {
     !f.grupo && gruposPresentes.length ? h('div', { class: 'kpis kpis-grupos' }, gruposPresentes.map(grupoKpi)) : null,
     h('div', { class: 'kpis kpis-compras' },
       kpiPrincipal({ titulo: `${T.netas} sin IVA`, valor: nd(mc.netas), color: f.grupo === 'gastos' ? 'gastos' : 'compras', variacion: vr(mc.netas, ant?.netas),
-        ayuda: `${T.brutas} + ajustes (los ajustes vienen en negativo).`, alClic: detSi(items, () => det(T.netas, `${T.brutas} + ajustes (negativos)`, items, 'compras_netas')),
+        ayuda: `${T.brutas} + ajustes (los ajustes vienen en negativo).`, alClic: detSi(items, () => det(T.netas, `${T.brutas} + ajustes (negativos)`, items, `${pre}_netas`)),
         desglose: [
           { titulo: T.brutas, nota: 'Facturas y documentos soporte', valor: nd(mc.brutas), variacion: vr(mc.brutas, ant?.brutas),
-            alClic: detSi(brutasItems, () => det(T.brutas, 'Σ importe sin IVA de facturas y documentos soporte', brutasItems, 'compras_brutas')) },
+            alClic: detSi(brutasItems, () => det(T.brutas, 'Σ importe sin IVA de facturas y documentos soporte', brutasItems, `${pre}_brutas`)) },
           { titulo: T.ajustes, nota: 'Devoluciones y notas (series de ajuste)', valor: nd(mc.ajustes), variacion: vr(mc.ajustes, ant?.ajustes, { magnitud: true }), textoVar: textoAjustes,
-            alClic: detSi(ajustes, () => det(T.ajustes, 'Documentos de series de ajuste (valores negativos)', ajustes, 'ajustes_compras')) },
+            alClic: detSi(ajustes, () => det(T.ajustes, 'Documentos de series de ajuste (valores negativos)', ajustes, `ajustes_${pre}`)) },
         ] }),
-      kpi({ titulo: 'Documentos de compra', valor: nd(mc.documentos), tipo: 'numero', variacion: vr(mc.documentos, ant?.documentos),
+      kpi({ titulo: docTxt, valor: nd(mc.documentos), tipo: 'numero', variacion: vr(mc.documentos, ant?.documentos),
         sub: docs.some(esParcial) ? `${docs.filter(esParcial).length.toLocaleString('es-CO')} con líneas fuera de los filtros` : null,
-      alClic: detSi(docs, () => detDocs('Documentos de compra', 'Documentos con compras en la selección (clic en un documento para ver sus líneas)', docs, 'documentos')) }),
-      kpi({ titulo: 'Proveedores con compras', valor: nd(mc.proveedores), tipo: 'numero', variacion: vr(mc.proveedores, ant?.proveedores),
+      alClic: detSi(docs, () => detDocs(docTxt, `Documentos con ${T.nombre} en la selección (clic en un documento para ver sus líneas)`, docs, `${pre}_documentos`)) }),
+      kpi({ titulo: `Proveedores con ${T.nombre}`, valor: nd(mc.proveedores), tipo: 'numero', variacion: vr(mc.proveedores, ant?.proveedores),
         alClic: mc.proveedores ? () => irASeccion('sec-proveedores') : null })),
     notaSinDetalle));
 
@@ -211,15 +214,15 @@ export function render(raiz, ctx) {
       const s = ds === null || ds === undefined ? null : series[ds];
       if (s?.anterior) {
         const ymA = mesesAnt[i];
-        det(`${T.titulo} de ${mesLargo(ymA)} (mismo mes del año anterior)`, `Σ valor sin IVA de las líneas con fecha en ${mesLargo(ymA)}`, todas.filter((x) => x.ym === ymA), 'compras_mes_anterior');
+        det(`${T.titulo} de ${mesLargo(ymA)} (mismo mes del año anterior)`, `Σ valor sin IVA de las líneas con fecha en ${mesLargo(ymA)}`, todas.filter((x) => x.ym === ymA), `${pre}_mes_anterior`);
       } else if (s?.grupo) {
         det(`${s.nombre} · ${mesLargo(ym)}`, `Σ valor sin IVA de las líneas del grupo «${GRUPOS_COMPRA[s.grupo]}» con fecha en ${mesLargo(ym)}`,
-          items.filter((x) => x.ym === ym && (x.grupo || 'sin_grupo') === s.grupo), 'compras_mes_grupo');
+          items.filter((x) => x.ym === ym && (x.grupo || 'sin_grupo') === s.grupo), `${pre}_mes_grupo`);
       } else if (s?.categoria) {
         det(`${s.categoria} · ${mesLargo(ym)}`, `Σ valor sin IVA de las líneas clasificadas como ${s.categoria} con fecha en ${mesLargo(ym)}`,
-          items.filter((x) => x.ym === ym && x.categoria === s.categoria), 'compras_mes_categoria');
+          items.filter((x) => x.ym === ym && x.categoria === s.categoria), `${pre}_mes_categoria`);
       } else {
-        det(`${T.titulo} de ${mesLargo(ym)}`, `Σ valor sin IVA de las líneas con fecha en ${mesLargo(ym)}`, items.filter((x) => x.ym === ym), 'compras_mes');
+        det(`${T.titulo} de ${mesLargo(ym)}`, `Σ valor sin IVA de las líneas con fecha en ${mesLargo(ym)}`, items.filter((x) => x.ym === ym), `${pre}_mes`);
       }
     };
     // Un solo título visible (el de la tarjeta); el del gráfico queda para lectores de pantalla.
@@ -271,7 +274,7 @@ export function render(raiz, ctx) {
     nota: `Clasificación por reglas editables en Configuración (prefijo de la referencia: cuenta PUC o código de artículo). La categoría describe qué se compró; el grupo (compras o gastos) depende de la serie del documento.${colsGrupoCat.length ? ' Las columnas «De compras» y «De gastos» reparten cada categoría por grupo.' : ''} ${hayComparacion ? `Comparación con ${rangoTexto(c.pc.anterior)}.` : textoComparacion}${notaCatSin}` }),
   tabla({ buscar: false, leyenda: `${T.titulo} por categoría`, columnas: colsCat, filas: filasCat, etiquetaFila: (r) => `Ver líneas de ${r.categoria}`,
     alClic: (r) => r.items.length && det(`${T.titulo}: ${r.categoria}`, `Σ valor sin IVA de las líneas clasificadas como ${r.categoria} en el período y filtros activos`, r.items, 'categoria'),
-    alDescargar: descargar('compras_categorias', `${T.titulo} por categoría`, (filas) => [
+    alDescargar: descargar(`${pre}_categorias`, `${T.titulo} por categoría`, (filas) => [
       { nombre: 'Categorías', columnas: hayComparacion ? [...colsCat, { id: 'motivo', titulo: 'Observación' }] : colsCat, filas },
       { nombre: 'Detalle', columnas: COLS_COMPRAS_ITEM, filas: lineasDe(filas) }], compSin ? [['Cobertura', compSin.texto]] : []) })));
 
@@ -294,9 +297,9 @@ export function render(raiz, ctx) {
       alClic: (r) => {
         const ks = new Set(r.items.map((x) => x.docK));
         // El modal ya es de un solo proveedor: la columna «Proveedor» se omite en pantalla.
-        detDocs(`Documentos de ${r.nombre}`, 'Documentos de compra del proveedor (clic en un documento para ver sus líneas)', m.compras.docs.filter((d) => ks.has(d.docK)), 'proveedor_documentos', true);
+        detDocs(`Documentos de ${r.nombre}`, `${docTxt} del proveedor (clic en un documento para ver sus líneas)`, m.compras.docs.filter((d) => ks.has(d.docK) && (!f.grupo || d.grupo === f.grupo)), 'proveedor_documentos', true);
       },
-      alDescargar: descargar('proveedores', `Proveedores por valor (${T.nombre})`, (filas) => [
+      alDescargar: descargar(`${pre}_proveedores`, `Proveedores por valor (${T.nombre})`, (filas) => [
         { nombre: 'Proveedores', columnas: colsProv, filas }, { nombre: 'Detalle', columnas: COLS_COMPRAS_ITEM, filas: lineasDe(filas) }]) })));
 
   // ---- Referencias
@@ -311,7 +314,7 @@ export function render(raiz, ctx) {
     nota: 'La referencia puede ser un código de artículo (mercancía, materias primas, empaque) o una cuenta contable (gastos, servicios, activos). Las unidades se muestran por referencia y no se suman entre referencias, porque el archivo no informa la unidad de medida.' }),
   tabla({ leyenda: `${T.titulo} por referencia`, columnas: colsRef, filas: rkR, resumenMovil: 5, etiquetaFila: (r) => `Ver líneas de la referencia ${r.id}: ${r.nombre}`,
     alClic: (r) => det(`${T.titulo} de ${r.id}`, `Σ valor sin IVA de las líneas de la referencia ${r.id} en el período y filtros activos`, r.items, 'referencia'),
-    alDescargar: descargar('compras_referencias', `${T.titulo} por referencia`, (filas) => [
+    alDescargar: descargar(`${pre}_referencias`, `${T.titulo} por referencia`, (filas) => [
       { nombre: 'Referencias', columnas: colsRef, filas }, { nombre: 'Detalle', columnas: COLS_COMPRAS_ITEM, filas: lineasDe(filas) }]) })));
 
   // ---- Documentos y diferencias detalle vs documento
@@ -321,7 +324,7 @@ export function render(raiz, ctx) {
     nota: `Valor = suma del detalle por referencia; si el documento no tiene detalle, su base imponible. Pulse un documento para ver sus líneas y su registro de origen. ${conDif.length ? `${conDif.length} documento(s) con diferencia entre el detalle y el archivo por documento (suma ${monedaCorta(conDif.reduce((a, d) => a + d.diferencia, 0))}).` : 'Sin diferencias entre detalle y documento en la selección.'}${parcialDocs ? ` ${parcialDocs}` : ''}` }),
   conDif.length ? h('p', null, h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: () => detDocs('Documentos con diferencia detalle − documento', 'Suma del detalle − base del archivo por documento (|diferencia| > $ 1)', conDif, 'diferencias_compras') }, `Ver ${conDif.length} documento(s) con diferencia`)) : null,
   tabla({ columnas: colsDoc(docs), filas: docs, ordenInicial: { id: 'fecha', dir: 'desc' }, leyenda: `Documentos (${T.nombre})`, alClic: abrirDocumento, resumenMovil: 5, etiquetaFila: etiquetaDoc,
-    alDescargar: descargar('compras_documentos', 'Detalle por documento', (filas) => {
+    alDescargar: descargar(`${pre}_documentos`, 'Detalle por documento', (filas) => {
       const ks = new Set(filas.map((d) => d.docK));
       const parcial = filas.some(esParcial);
       // Hoja de líneas: todas las de cada documento; si alguno queda partido, cada línea indica si está en la selección.
@@ -329,7 +332,8 @@ export function render(raiz, ctx) {
         { nombre: 'Líneas', columnas: parcial ? conEnSel(COLS_COMPRAS_ITEM) : COLS_COMPRAS_ITEM, filas: m.compras.items.filter((x) => ks.has(x.docK)) }];
     }) })));
 
-  // ---- Entradas sin factura
+  // ---- Entradas sin factura (de inventario: solo en Compras)
+  if (esGastos) return;
   const sf = c.cc.sinFactura;
   raiz.appendChild(tarjeta('Entradas de almacén sin factura', opc({ id: 'sec-sin-factura',
     nota: 'Registros del detalle sin número de factura (series de entrada con número −1). No se suman a las compras para no duplicar la factura posterior; se muestran como referencia.' }),

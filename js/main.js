@@ -28,7 +28,10 @@ import * as vConfig from './vistas/configuracion.js';
 const VISTAS = [
   { id: 'resumen', nombre: 'Resumen', icono: '◎', mod: vResumen, movil: true },
   { id: 'ventas', nombre: 'Ventas', icono: '↗', mod: vVentas, movil: true },
-  { id: 'compras', nombre: 'Compras y gastos', nombreMovil: 'Compras', icono: '↘', mod: vCompras, movil: true },
+  // Compras y gastos en secciones separadas (pedido de la usuaria, 11/12/2026): la misma vista, con el grupo fijo según
+  // Configuración → Series de documentos de compra. En estas dos secciones el filtro «Compras o gastos» no se usa.
+  { id: 'compras', nombre: 'Compras', icono: '↘', mod: vCompras, movil: true, grupo: 'compras' },
+  { id: 'gastos', nombre: 'Gastos', icono: '⊖', mod: vCompras, movil: true, grupo: 'gastos' },
   { id: 'lineas', nombre: 'Líneas y productos', icono: '▦', mod: vLineas },
   { id: 'bancos', nombre: 'Bancos', icono: '⌂', mod: vBancos, movil: true },
   { id: 'inventario', nombre: 'Inventario', icono: '▤', mod: vInventario },
@@ -51,7 +54,12 @@ const modulosDe = (k) => {
 };
 // Módulos de datos que muestra cada sección. Las secciones que no figuran (resumen, línea de tiempo, comparaciones,
 // calidad) combinan varios módulos y cada filtro actúa en la parte que le corresponde.
-const MODULOS_VISTA = { ventas: ['ventas'], compras: ['compras'], bancos: ['bancos'], lineas: ['ventas', 'compras'], inventario: ['inventario'] };
+const MODULOS_VISTA = { ventas: ['ventas'], compras: ['compras'], gastos: ['compras'], bancos: ['bancos'], lineas: ['ventas', 'compras'], inventario: ['inventario'] };
+// Grupo fijo de la sección actual (Compras o Gastos) y filtros que la sección usa: los elegidos, con ese grupo.
+const grupoDeVista = () => VISTAS.find((v) => v.id === app.vista)?.grupo || '';
+const filtrosEfectivos = () => (grupoDeVista() ? { ...app.filtros, grupo: grupoDeVista() } : app.filtros);
+// Sección que muestra un grupo de compras: los gastos van a «Gastos»; compras de inventario (y sin grupo), a «Compras».
+export const vistaDeGrupo = (grupo) => (grupo === 'gastos' ? 'gastos' : 'compras');
 const noAplicaEnVista = (k) => {
   const mods = MODULOS_VISTA[app.vista];
   return !!mods && !APLICA[k].some((x) => mods.includes(x));
@@ -64,7 +72,7 @@ let metaMovilAbierta = false;
 // ---------------------------------------------------------------- Contexto para las vistas
 export const ctx = {
   get m() { return app.modelo; },
-  get f() { return app.filtros; },
+  get f() { return filtrosEfectivos(); },
   get config() { return app.config; },
   get rol() { return app.sesion?.rol; },
   get esGestion() { return app.sesion?.rol === 'gestion'; },
@@ -83,6 +91,7 @@ export const ctx = {
     if (location.hash === `#/${vista}`) { pintarBarra(); pintarVista(); } else location.hash = `#/${vista}`;
   },
   get seccion() { return app.seccion; },
+  vistaDeGrupo,
   async recargar(mensaje = 'Actualizando información…') { await cargarDatos(mensaje); },
   detalle: abrirDetalle,
   registro: abrirRegistro,
@@ -341,8 +350,9 @@ function nombreFiltro(clave, valor) {
   return lista ? (lista.find((o) => o.id === valor)?.nombre || valor) : valor;
 }
 
+// En las descargas: los filtros con los que se calculó la sección (en Compras o Gastos, con su grupo).
 function textoFiltros() {
-  const f = app.filtros;
+  const f = filtrosEfectivos();
   const out = [];
   for (const k of Object.keys(ETIQUETAS_FILTRO)) if (f[k]) out.push(`${ETIQUETAS_FILTRO[k]}: ${nombreFiltro(k, f[k])} (aplica a ${modulosDe(k)})`);
   return out;
@@ -353,11 +363,16 @@ function pintarBarra() {
   if (!b || !app.modelo) return;
   limpiar(b);
   const f = app.filtros;
+  // En Compras y Gastos el grupo lo fija la sección: el filtro «Compras o gastos» no se muestra ni se cuenta allí
+  // (lo elegido se conserva para Resumen, Línea de tiempo y Comparaciones).
+  const grupoFijo = grupoDeVista();
+  const fe = filtrosEfectivos();
   const m = app.modelo;
   const L = m.listas;
   const set = (k) => (v) => ctx.setFiltros({ [k]: v });
+  const usaFiltro = (k) => !!f[k] && !(k === 'grupo' && grupoFijo);
   // El cliente va en la fila principal; «Más filtros» cuenta solo los que están dentro del panel.
-  const avanzados = ['proveedor', 'vendedor', 'linea', 'producto', 'grupo', 'categoria', 'banco', 'cuenta'].filter((k) => f[k]).length;
+  const avanzados = ['proveedor', 'vendedor', 'linea', 'producto', 'grupo', 'categoria', 'banco', 'cuenta'].filter(usaFiltro).length;
   const abierto = leerPreferencia('filtros_abiertos', false);
 
   const sinDetalle = !m.ventas.tieneDetalle;
@@ -389,7 +404,7 @@ function pintarBarra() {
     marcar('vendedor', selector({ etiqueta: `Vendedor${sinDetalle ? ' (sin datos)' : ''}`, opciones: L.vendedores, valor: f.vendedor, alCambiar: set('vendedor') })),
     marcar('linea', selector({ etiqueta: 'Línea', opciones: L.lineas, valor: f.linea, alCambiar: set('linea') })),
     marcar('producto', selectorBuscable({ etiqueta: 'Producto / referencia', opciones: L.productos, valor: f.producto, alCambiar: set('producto') })),
-    marcar('grupo', selector({ etiqueta: 'Compras o gastos', opciones: L.grupos, valor: f.grupo, alCambiar: set('grupo') })),
+    grupoFijo ? null : marcar('grupo', selector({ etiqueta: 'Compras o gastos', opciones: L.grupos, valor: f.grupo, alCambiar: set('grupo') })),
     marcar('categoria', selector({ etiqueta: 'Categoría de compra', opciones: L.categorias, valor: f.categoria, alCambiar: set('categoria') })),
     marcar('banco', selector({ etiqueta: `Banco${L.bancos.length ? '' : ' (sin datos)'}`, opciones: L.bancos, valor: f.banco, alCambiar: set('banco') })),
     marcar('cuenta', selector({ etiqueta: `Cuenta${L.cuentas.length ? '' : ' (sin datos)'}`, opciones: L.cuentas, valor: f.cuenta, alCambiar: set('cuenta') }))) : null;
@@ -397,7 +412,7 @@ function pintarBarra() {
   const chips = [];
   if (f.anio || f.mes || f.desde || f.hasta) chips.push(h('span', { class: 'chip chip-periodo' }, `Período: ${textoPeriodo(f)}`));
   for (const k of Object.keys(ETIQUETAS_FILTRO)) {
-    if (!f[k]) continue;
+    if (!usaFiltro(k)) continue;
     const fuera = noAplicaEnVista(k);
     chips.push(h('span', { class: `chip${fuera ? ' chip-no-aplica' : ''}`, title: `Aplica a ${modulosDe(k)}${fuera ? `; no a ${nombreVista}` : ''}` },
       `${ETIQUETAS_FILTRO[k]}: ${nombreFiltro(k, f[k])}`, h('small', null, ` · aplica a ${modulosDe(k)}${fuera ? ` (no a ${nombreVista})` : ''}`),
@@ -405,7 +420,7 @@ function pintarBarra() {
   }
 
   const rv = rangoEfectivo(f, m.cobertura.ventas);
-  const rc = rangoEfectivo(f, coberturaCompras(m, f.grupo));
+  const rc = rangoEfectivo(fe, coberturaCompras(m, fe.grupo));
   const cob = (iv) => (iv.length ? iv.map(([a, b]) => `${mesCorto(a.slice(0, 7))}–${mesCorto(b.slice(0, 7))}`).join(', ') : 'sin datos');
   const fc = (x, vacio = 'sin datos') => (x ? fecha(x) : vacio);
   // Compras de inventario y gastos se muestran por separado solo si sus períodos cargados difieren (archivo «solo gastos»).
@@ -414,7 +429,7 @@ function pintarBarra() {
   const corteC = gruposDistintos ? `compras ${fc(m.fechaCorte.comprasGrupo.compras)} · gastos ${fc(m.fechaCorte.comprasGrupo.gastos)}` : `compras ${fc(m.fechaCorte.compras)}`;
   const textoCorte = `ventas ${fc(m.fechaCorte.ventas)} · ${corteC} · bancos ${fc(m.fechaCorte.bancos, 'sin extractos')}${m.fechaCorte.inventario ? ` · inventario ${fecha(m.fechaCorte.inventario)}` : ''}`;
   const textoActualizacion = m.ultimaActualizacion ? fechaHora(m.ultimaActualizacion) : 'sin publicaciones';
-  const etiquetaC = f.grupo ? textosGrupo(f.grupo).nombre : gruposDistintos ? 'compras y gastos (período común)' : 'compras';
+  const etiquetaC = fe.grupo ? textosGrupo(fe.grupo).nombre : gruposDistintos ? 'compras y gastos (período común)' : 'compras';
   const meta = h('div', { id: 'meta-contexto', class: `meta-contexto${metaMovilAbierta ? ' meta-abierta' : ''}` },
     h('span', null, h('strong', null, 'Período consultado: '), `ventas ${rv ? `${fecha(rv.desde)} – ${fecha(rv.hasta)}` : 'sin datos'} · ${etiquetaC} ${rc ? `${fecha(rc.desde)} – ${fecha(rc.hasta)}` : 'sin datos'}`),
     h('span', { class: 'meta-sin-movil' }, h('strong', null, 'Fecha de corte: '), textoCorte),

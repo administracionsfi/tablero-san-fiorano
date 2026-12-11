@@ -50,7 +50,7 @@ function evolucion(raiz, ctx) {
     : leyendas.filter(([, l]) => l).map(([g, l]) => `${textosGrupo(g).titulo} — ${l}`).join(' ');
   const TG = textosGrupo(f.grupo);
   raiz.appendChild(tarjeta(`${TG.netas} por mes`, grafico({ titulo: `${TG.netas} sin IVA`, etiquetas: et, series: seriesC, apilado: seriesC.length > 1,
-    alClic: (i, ds) => ctx.irA('compras', { filtros: { anio: meses[i].slice(0, 4), mes: meses[i].slice(5), desde: '', hasta: '', ...(seriesC[ds]?.grupo ? { grupo: seriesC[ds].grupo } : {}) } }), nota: notaC })));
+    alClic: (i, ds) => ctx.irA(ctx.vistaDeGrupo(seriesC[ds]?.grupo || f.grupo), { filtros: { anio: meses[i].slice(0, 4), mes: meses[i].slice(5), desde: '', hasta: '' } }), nota: notaC })));
 
   const ext = consultarBancos(m, f);
   if (!m.bancos.extractos.length) {

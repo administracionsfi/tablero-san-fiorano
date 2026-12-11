@@ -2,7 +2,7 @@
 import { h } from '../util/dom.js';
 import { GRUPOS_COMPRA } from '../modelo/config_defecto.js';
 import { fecha, mesCorto, monedaCorta, pct, variacion, textoVariacion } from '../util/formato.js';
-import { consultarVentas, consultarCompras, metricasVentas, metricasCompras, periodoComparacion, filtrosParaRango, rangoEfectivo, rangoFiltro, diasCubiertos, coberturaCompras, coberturaComprasDoc } from '../modelo/consultas.js';
+import { consultarVentas, consultarCompras, metricasVentas, metricasCompras, periodoComparacion, filtrosParaRango, rangoEfectivo, rangoFiltro, diasCubiertos, coberturaCompras, coberturaComprasDoc, textosGrupo } from '../modelo/consultas.js';
 
 export const TIPO_DOC = {
   factura: 'Factura', nota_credito: 'Nota crédito', documento_soporte: 'Documento soporte', ajuste: 'Ajuste / devolución',
@@ -176,12 +176,14 @@ export function comparabilidadSinDetalle(m, rA, rB, mA, mB, [etA, etB] = ['perí
   const desc = (e, n, valor) => (e === 'sin' ? 'no identificables'
     : `${n.toLocaleString('es-CO')} documento${n === 1 ? '' : 's'} (${monedaCorta(valor)})${e === 'parcial' ? ' en la parte cubierta' : ''}`);
   const hayResto = !!(netasA || netasB);
-  const sinEllos = hayResto ? ` Sin esos documentos, las compras netas varían ${textoVariacion(v)}.` : '';
+  // «las compras netas», «los gastos netos» o «las compras y gastos netos», según el grupo.
+  const netasTxt = grupo === 'gastos' ? 'los gastos netos' : grupo === 'compras' ? 'las compras netas' : `las ${textosGrupo(grupo).netas.toLowerCase()}`;
+  const sinEllos = hayResto ? ` Sin esos documentos, ${netasTxt} varían ${textoVariacion(v)}.` : '';
   const explicacion = `Los documentos sin detalle de líneas solo se identifican con el archivo de compras por documento, que ${COB_DOC[a.estado]} ${etA} y ${COB_DOC[b.estado]} ${etB}. ${etA[0].toUpperCase()}${etA.slice(1)}: ${desc(a.estado, mA.docsSinDetalle, mA.sinDetalle)}; ${etB}: ${desc(b.estado, mB.docsSinDetalle, mB.sinDetalle)}.`;
   return {
     estadoA: a.estado, estadoB: b.estado, netasA, netasB, variacion: v, explicacion,
     // Versión corta (para avisos plegables) y completa (Resumen, Comparaciones y descargas).
-    resumen: hayResto ? `Cobertura no equivalente: sin los documentos sin detalle de líneas, las compras netas varían ${textoVariacion(v)}.` : 'Cobertura no equivalente en los documentos sin detalle de líneas.',
+    resumen: hayResto ? `Cobertura no equivalente: sin los documentos sin detalle de líneas, ${netasTxt} varían ${textoVariacion(v)}.` : 'Cobertura no equivalente en los documentos sin detalle de líneas.',
     texto: `Cobertura no equivalente. ${explicacion}${sinEllos}`,
   };
 }
