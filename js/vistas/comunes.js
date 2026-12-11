@@ -98,7 +98,7 @@ export const COLS_EXTRACTOS = [
   { id: 'hasta', titulo: 'Hasta (corte)', tipo: 'fecha' },
   { id: 'saldoInicial', titulo: 'Saldo inicial', tipo: 'moneda', total: false },
   { id: 'saldoFinal', titulo: 'Saldo final', tipo: 'moneda', total: false },
-  { id: 'variacion', titulo: 'Variación del saldo', tipo: 'moneda', total: false },
+  { id: 'variacion', titulo: 'Variación del saldo', tipo: 'moneda', total: false, signo: true },
   { id: 'archivo', titulo: 'PDF de origen', valor: (x) => x.origen?.archivo || '' },
   { id: 'paginas', titulo: 'Página(s)', valor: (x) => [x.paginaInicial, x.paginaFinal].filter(Boolean).join(' / ') },
   { id: 'ingreso', titulo: 'Forma de captura' },

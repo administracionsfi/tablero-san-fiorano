@@ -59,7 +59,7 @@ export function render(raiz, ctx) {
   });
   raiz.appendChild(tarjeta('Variación del saldo por cuenta en el período', opc({ nota: 'Saldo inicial del primer extracto y saldo final del último extracto de cada cuenta dentro del período. Es una diferencia de saldos, no un resultado.' }),
     tabla({ buscar: false, totales: false, columnas: [{ id: 'cuenta', titulo: 'Cuenta' }, { id: 'desde', titulo: 'Desde', tipo: 'fecha' }, { id: 'saldoInicial', titulo: 'Saldo inicial', tipo: 'moneda' },
-      { id: 'hasta', titulo: 'Hasta', tipo: 'fecha' }, { id: 'saldoFinal', titulo: 'Saldo final', tipo: 'moneda' }, { id: 'variacion', titulo: 'Variación', tipo: 'moneda' }, { id: 'extractos', titulo: 'Extractos', tipo: 'numero' }],
+      { id: 'hasta', titulo: 'Hasta', tipo: 'fecha' }, { id: 'saldoFinal', titulo: 'Saldo final', tipo: 'moneda' }, { id: 'variacion', titulo: 'Variación', tipo: 'moneda', signo: true }, { id: 'extractos', titulo: 'Extractos', tipo: 'numero' }],
     filas: filasComp })));
 
   // ---- Continuidad

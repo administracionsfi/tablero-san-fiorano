@@ -263,8 +263,8 @@ export function render(raiz, ctx) {
   const colsCat = [
     { id: 'categoria', titulo: 'Categoría', principal: true }, ...colsGrupoCat, { id: 'valor', titulo: T.netas, tipo: 'moneda', destacada: true }, { id: 'part', titulo: 'Participación', tipo: 'pct', total: true, barra: true },
     ...(hayComparacion ? [
-      { id: 'anterior', titulo: 'Período de comparación', tipo: 'moneda', movil: false }, { id: 'varAbs', titulo: 'Variación', tipo: 'moneda' },
-      { id: 'varPct', titulo: 'Variación %', tipo: 'pct', formato: (v, r) => (r.noComparable ? 'No comparable' : v === null ? 'Base cero: no aplica' : pct(v)) }] : [])];
+      { id: 'anterior', titulo: 'Período de comparación', tipo: 'moneda', movil: false }, { id: 'varAbs', titulo: 'Variación', tipo: 'moneda', signo: true },
+      { id: 'varPct', titulo: 'Variación %', tipo: 'pct', signo: (v, r) => (r.noComparable ? null : v), formato: (v, r) => (r.noComparable ? 'No comparable' : v === null ? 'Base cero: no aplica' : pct(v)) }] : [])];
   const notaCatSin = compSin && filasCat.some((r) => r.noComparable)
     ? ` «${catSinDetalle}» no se compara porque el archivo por documento no cubre igual los dos períodos; los totales de comparación y de variación la excluyen.` : '';
   raiz.appendChild(tarjeta(`${T.titulo} por categoría`, opc({ id: 'sec-categorias',

@@ -115,8 +115,8 @@ function comparar(raiz, ctx, A, B, titulo, controles) {
   const columnas = [
     { id: 'grupo', titulo: 'Módulo' }, { id: 'metrica', titulo: 'Indicador' },
     { id: 'a', titulo: 'Período A', formato: (v, r) => fmt(r.tipo)(v) }, { id: 'b', titulo: 'Período B (comparación)', formato: (v, r) => fmt(r.tipo)(v) },
-    { id: 'abs', titulo: 'Variación absoluta', formato: (v, r) => (v === null ? '—' : r.tipo === 'pct' ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${numero(Math.abs(v) * 100, 1)} p.p.` : textoVariacion({ abs: v, pct: null, motivo: '' }, fmt(r.tipo)).replace(/ · $/, '')) },
-    { id: 'pct', titulo: 'Variación %', formato: (v, r) => (r.tipo === 'pct' ? '—' : v === null ? (r.motivo || '—') : `${v > 0 ? '+' : v < 0 ? '−' : ''}${numero(Math.abs(v) * 100, 1)} %`) },
+    { id: 'abs', titulo: 'Variación absoluta', signo: true, formato: (v, r) => (v === null ? '—' : r.tipo === 'pct' ? `${v > 0 ? '+' : v < 0 ? '−' : ''}${numero(Math.abs(v) * 100, 1)} p.p.` : textoVariacion({ abs: v, pct: null, motivo: '' }, fmt(r.tipo)).replace(/ · $/, '')) },
+    { id: 'pct', titulo: 'Variación %', signo: (v, r) => (r.tipo === 'pct' ? null : v), formato: (v, r) => (r.tipo === 'pct' ? '—' : v === null ? (r.motivo || '—') : `${v > 0 ? '+' : v < 0 ? '−' : ''}${numero(Math.abs(v) * 100, 1)} %`) },
     { id: 'cobA', titulo: 'Cobertura A' }, { id: 'cobB', titulo: 'Cobertura B' }];
   const colsExcel = [{ id: 'grupo', titulo: 'Módulo' }, { id: 'metrica', titulo: 'Indicador' }, { id: 'a', titulo: 'Período A' }, { id: 'b', titulo: 'Período B' },
     { id: 'abs', titulo: 'Variación absoluta' }, { id: 'pct', titulo: 'Variación % (fracción)' }, { id: 'motivo', titulo: 'Observación' }, { id: 'cobA', titulo: 'Cobertura A' }, { id: 'cobB', titulo: 'Cobertura B' }];

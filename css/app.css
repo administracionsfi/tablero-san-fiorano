@@ -213,6 +213,12 @@ button { font: inherit; }
 .kpi-var-nd { color: var(--gris-5); }
 .kpi-flecha { margin-right: .25rem; }
 .kpi-comp { color: var(--gris-5); }
+/* Variaciones (tarjetas y columnas «Variación»): verde si la cifra es positiva y rojo si es negativa, en computador y
+   celular. Se colorean la flecha y la cifra; la etiqueta «vs período…» sigue en gris. Contraste ≥ 4,8:1 sobre blanco y
+   sobre --gris-1. El signo sigue escrito (+ / − y ▲ / ▼), así que no depende solo del color. */
+.var-pos .kpi-flecha, .var-pos .var-cifra, .tabla td.var-pos { color: var(--ok); }
+.var-neg .kpi-flecha, .var-neg .var-cifra, .tabla td.var-neg { color: var(--error); }
+.var-pos .var-cifra, .var-neg .var-cifra { font-weight: 500; }
 
 /* Indicador principal con desglose */
 /* Escritorio: el principal ocupa dos filas a la izquierda; los secundarios se apilan a la derecha. */

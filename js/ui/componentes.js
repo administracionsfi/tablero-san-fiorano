@@ -33,13 +33,18 @@ export const textoVariacionLector = (variacion, opciones) => {
   return `${p.sentido}${p.texto}`;
 };
 
+// Color de las variaciones en todo el tablero: verde si la cifra es positiva y rojo si es negativa; sin color si es cero
+// o no hay dato. Sigue solo el signo de la cifra mostrada, no un juicio: un aumento de gastos o de notas crédito también
+// se ve en verde. El signo sigue escrito (+ / − y ▲ / ▼), así que no depende del color.
+export const claseSigno = (v) => (!esNum(v) || v === 0 ? '' : v > 0 ? 'var-pos' : 'var-neg');
+
 export function lineaVariacion(variacion, { tipo = 'moneda', etiquetaComparacion = '', textoVar = null, clase = 'kpi-var' } = {}) {
   if (!variacion) return null;
   const p = partesVariacion(variacion, { tipo, textoVar });
-  return h('div', { class: `${clase} ${variacion.abs === null ? 'kpi-var-nd' : ''}` },
+  return h('div', { class: `${clase} ${variacion.abs === null ? 'kpi-var-nd' : claseSigno(variacion.abs)}` },
     variacion.abs === null ? null : h('span', { 'aria-hidden': 'true', class: 'kpi-flecha' }, p.flecha),
     p.sentido ? h('span', { class: 'sr-only' }, p.sentido) : null,
-    h('span', null, p.texto),
+    h('span', { class: 'var-cifra' }, p.texto),
     etiquetaComparacion ? h('span', { class: 'kpi-comp' }, ` · ${etiquetaComparacion}`) : null);
 }
 
@@ -209,6 +214,8 @@ const sinValor = (v) => v === null || v === undefined || v === '';
 // sigue escrita y la descarga no cambia). insignia: 'abc' = el valor se muestra como insignia (clase A, B o C).
 // Filas con alClic: la celda principal (o la primera de texto) lleva un botón, para teclado y lectores de pantalla;
 // etiquetaFila(fila) da su nombre accesible («Ver documentos de …»).
+// signo: true = la celda (y su total) se colorea por el signo de su valor (verde positivo, rojo negativo), para columnas
+// de variación; también admite una función (valor, fila) que devuelve la cifra cuyo signo se usa, o null para no colorear.
 const NUMERICAS = ['moneda', 'numero', 'pct', 'decimal'];
 const claseCelda = (c) => [NUMERICAS.includes(c.tipo) ? 'num' : '', c.clase || '', c.principal ? 'td-principal' : '',
   c.destacada ? 'td-destacada' : '', c.movil === false ? 'td-sin-movil' : ''].filter(Boolean).join(' ');
@@ -248,7 +255,8 @@ export function tabla(opciones) {
       // Sin manejador propio: el clic (o Intro y Espacio) sube a la fila, que abre el detalle una sola vez.
       contenido = h('button', { type: 'button', class: 'celda-accion', 'aria-label': etiquetaFila ? etiquetaFila(f) : (texto ? `Ver detalle: ${texto}` : 'Ver detalle') }, contenido);
     }
-    return h('td', { class: claseCelda(c), 'data-titulo': c.titulo }, contenido);
+    const signo = c.signo === true ? Number(v) : typeof c.signo === 'function' ? c.signo(v, f) : null;
+    return h('td', { class: [claseCelda(c), sinValor(v) ? '' : claseSigno(signo)].filter(Boolean).join(' '), 'data-titulo': c.titulo }, contenido);
   };
 
   const barra = h('div', { class: 'tabla-barra' });
@@ -335,7 +343,7 @@ export function tabla(opciones) {
         const clase = `${claseCelda(c).replace(/\btd-principal\b/, '')}`;
         if (!nums.length) return h('td', { class: `${clase} nd`, 'data-titulo': c.titulo }, ND);
         const s = nums.reduce((a, v) => a + v, 0);
-        return h('td', { class: clase, 'data-titulo': c.titulo }, formatear(c.tipo, s));
+        return h('td', { class: `${clase}${c.signo === true && claseSigno(s) ? ` ${claseSigno(s)}` : ''}`, 'data-titulo': c.titulo }, formatear(c.tipo, s));
       })));
     }
     limpiar(envoltura);
