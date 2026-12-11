@@ -3,10 +3,10 @@ import { h } from '../util/dom.js';
 import { variacion, fecha, monedaCorta, pct } from '../util/formato.js';
 import { kpi, tarjeta, opc, vacio, tabla, avisoCaja } from '../ui/componentes.js';
 import { grafico, COLORES, colorCategoria, leyendaCobertura } from '../ui/graficos.js';
-import { saldosAlCierre, textoCuentasSinCorte, rangoFiltro, ranking, mesesDeRango, serieMensual, agrupar, pasaFecha, textosGrupo } from '../modelo/consultas.js';
+import { saldosAlCierre, textoCuentasSinCorte, rangoFiltro, ranking, mesesDeRango, serieMensual, agrupar, pasaFecha, textosGrupo, coberturaCompras } from '../modelo/consultas.js';
 import { GRUPOS_COMPRA } from '../modelo/config_defecto.js';
 import { calcularAlertas, NOTA_ALERTAS } from '../modelo/alertas.js';
-import { comparativos, comparabilidadSinDetalle, COLS_VENTAS_DOC, COLS_COMPRAS_ITEM, COLS_EXTRACTOS, etiquetasMes, notaCobertura } from './comunes.js';
+import { comparativos, comparativoGrupo, difCoberturaGrupos, comparabilidadSinDetalle, COLS_VENTAS_DOC, COLS_COMPRAS_ITEM, COLS_EXTRACTOS, etiquetasMes, notaCobertura } from './comunes.js';
 
 export function render(raiz, ctx) {
   const { m, f } = ctx;
@@ -30,21 +30,23 @@ export function render(raiz, ctx) {
   const kv = c.mv;
   const motivoNoV = c.cv.disponible ? null : c.cv.motivo;
   const TG = textosGrupo(f.grupo);
-  const hayCompras = c.cc.items.length > 0;
   const gruposKpi = f.grupo ? [f.grupo] : ['compras', 'gastos', ...(c.mc.grupos.sin_grupo || c.mcAnt?.grupos.sin_grupo ? ['sin_grupo'] : [])];
+  // Cada grupo con su propia cobertura: si los gastos se cargaron un mes más, su indicador llega hasta ese mes.
+  const kG = Object.fromEntries(gruposKpi.map((g) => [g, comparativoGrupo(m, f, g)]));
   const AYUDA_GRUPO = {
     compras: 'Compras de inventario: facturas y documentos soporte de las series de compra, más sus ajustes (negativos), sin IVA. No es costo de ventas.',
     gastos: 'Gastos y servicios: facturas y documentos soporte de las series de gastos, más sus ajustes (negativos), sin IVA.',
     sin_grupo: 'Documentos de series sin grupo asignado en Configuración → Series de documentos de compra.',
   };
-  // Con compras publicadas en el período, un grupo sin documentos vale cero (dato disponible); sin ninguna, no hay dato.
+  // Con el grupo cubierto en el período, sin documentos vale cero (dato disponible); sin cobertura, no hay dato.
   const kpiGrupo = (g) => {
     const T = textosGrupo(g);
-    const its = c.cc.items.filter((x) => (x.grupo || 'sin_grupo') === g);
-    const v = hayCompras ? (c.mc.grupos[g]?.netas ?? 0) : null;
-    return kpi({ titulo: `${T.netas} sin IVA`, valor: v, motivo: 'Sin compras ni gastos en el período', color: g === 'sin_grupo' ? 'neutro' : g,
-      variacion: hayCompras ? variacion(v, c.mcAnt ? (c.mcAnt.grupos[g]?.netas ?? 0) : null) : null, etiquetaComparacion: c.etiquetaC,
-      sub: c.rc ? `Período: ${fecha(c.rc.desde)} – ${fecha(c.rc.hasta)}` : null,
+    const k = kG[g];
+    const its = k.cc.items;
+    const v = k.rc ? k.mc.netas : null;
+    return kpi({ titulo: `${T.netas} sin IVA`, valor: v, motivo: `Sin ${T.nombre} publicados en el período`, color: g === 'sin_grupo' ? 'neutro' : g,
+      variacion: v !== null ? variacion(v, k.mcAnt ? k.mcAnt.netas : null) : null, etiquetaComparacion: k.etiqueta,
+      sub: k.rc ? `Período: ${fecha(k.rc.desde)} – ${fecha(k.rc.hasta)}` : null,
       ayuda: AYUDA_GRUPO[g],
       alClic: its.length ? () => ctx.detalle({ titulo: `${T.netas} sin IVA — referencias`, formula: `Σ importe sin IVA por referencia + documentos sin detalle + ajustes (negativos), de las series del grupo «${GRUPOS_COMPRA[g]}»`, columnas: COLS_COMPRAS_ITEM, filas: its, nombre: `${g}_netos` }) : null });
   };
@@ -72,22 +74,27 @@ export function render(raiz, ctx) {
       ayuda: 'Suma de los saldos finales de las cuentas solo cuando todas tienen la misma fecha de corte. No es utilidad ni flujo de caja.',
       alClic: saldo.cuentas.length ? () => ctx.detalle({ titulo: 'Saldos al cierre por cuenta', formula: 'Último extracto de cada cuenta con corte en o antes del fin del período', columnas: COLS_EXTRACTOS, filas: saldo.cuentas, nombre: 'saldos_cierre' }) : null }));
   raiz.appendChild(grid);
-  const compSin = c.mcAnt && c.cc.items.length ? comparabilidadSinDetalle(m, c.rc, c.pc.anterior, c.mc, c.mcAnt) : null;
+  const compSin = c.mcAnt && c.cc.items.length ? comparabilidadSinDetalle(m, c.rc, c.pc.anterior, c.mc, c.mcAnt, undefined, f.grupo) : null;
+  const difGrupos = f.grupo ? null : difCoberturaGrupos(m, f);
   raiz.appendChild(notaCobertura([c.motivoV && `Ventas: ${c.motivoV.toLowerCase()}.`, c.motivoC && `Compras: ${c.motivoC.toLowerCase()}.`,
-    compSin && `Compras: ${compSin.texto}`].filter(Boolean).join(' ')));
+    compSin && `Compras: ${compSin.texto}`,
+    difGrupos && `${difGrupos.texto} Ajustes y principales proveedores usan el período común.`].filter(Boolean).join(' ')));
 
   // ---- Evolución mensual
-  const inicio = [c.rv?.desde, c.rc?.desde].filter(Boolean).sort()[0];
-  const fin = [c.rv?.hasta, c.rc?.hasta].filter(Boolean).sort().pop();
+  const inicio = [c.rv?.desde, c.rc?.desde, ...gruposKpi.map((g) => kG[g].rc?.desde)].filter(Boolean).sort()[0];
+  const fin = [c.rv?.hasta, c.rc?.hasta, ...gruposKpi.map((g) => kG[g].rc?.hasta)].filter(Boolean).sort().pop();
   const fila2 = h('div', { class: 'rejilla-2' });
   if (inicio && fin) {
     const meses = mesesDeRango(inicio, fin, f.mes);
     const sv = serieMensual(c.cv.disponible ? c.cv.items : [], meses, c.cv.disponible ? m.cobertura.ventas : []);
-    const sc = serieMensual(c.cc.items, meses, m.cobertura.compras);
-    // Una serie por grupo (compras, gastos): misma cobertura de meses que el total de compras.
+    // Una serie por grupo (compras, gastos), cada una con su cobertura: un mes sin datos del grupo no se muestra como cero.
     const COLOR_GRUPO = { compras: COLORES.compras, gastos: COLORES.gastos, sin_grupo: COLORES.neutro };
-    const seriesGrupo = gruposKpi.map((g) => ({ nombre: textosGrupo(g).netas, grupo: g, color: COLOR_GRUPO[g],
-      datos: serieMensual(c.cc.items.filter((x) => (x.grupo || 'sin_grupo') === g), meses, m.cobertura.compras).map((s) => s.valor) }));
+    const sG = Object.fromEntries(gruposKpi.map((g) => [g, serieMensual(kG[g].cc.items, meses, coberturaCompras(m, g))]));
+    const seriesGrupo = gruposKpi.map((g) => ({ nombre: textosGrupo(g).netas, grupo: g, color: COLOR_GRUPO[g], datos: sG[g].map((s) => s.valor) }));
+    const leyendasG = gruposKpi.map((g) => [g, leyendaCobertura(sG[g])]);
+    const notaCompras = leyendasG.every(([, l]) => l === leyendasG[0][1])
+      ? leyendasG[0]?.[1] && `${f.grupo ? TG.titulo : 'Compras y gastos'} — ${leyendasG[0][1]}`
+      : leyendasG.filter(([, l]) => l).map(([g, l]) => `${textosGrupo(g).titulo} — ${l}`).join(' ');
     const series = [{ nombre: 'Ventas netas', datos: sv.map((s) => s.valor), color: COLORES.ventas }, ...seriesGrupo];
     fila2.appendChild(tarjeta(f.grupo ? `Evolución mensual de ventas y ${TG.nombre}` : 'Evolución mensual de ventas, compras y gastos', grafico({
       titulo: `${series.map((s) => s.nombre).join(', ').replace(/, ([^,]*)$/, ' y $1')} por mes, sin IVA`, etiquetas: etiquetasMes(meses), series,
@@ -95,7 +102,7 @@ export function render(raiz, ctx) {
         const s = ds === null || ds === undefined ? null : series[ds];
         ctx.irA(s?.grupo ? 'compras' : 'ventas', { filtros: { anio: meses[i].slice(0, 4), mes: meses[i].slice(5), ...(s?.grupo ? { grupo: s.grupo } : {}) } });
       },
-      nota: [leyendaCobertura(sv) && `Ventas — ${leyendaCobertura(sv)}`, leyendaCobertura(sc) && `Compras y gastos — ${leyendaCobertura(sc)}`].filter(Boolean).join(' ') || null,
+      nota: [leyendaCobertura(sv) && `Ventas — ${leyendaCobertura(sv)}`, notaCompras].filter(Boolean).join(' ') || null,
     })));
   }
 

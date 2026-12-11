@@ -251,7 +251,9 @@ export function interpretar({ filas, inicio, filaEnc, mapeo, perfilId, config, f
     }
     if (perfil.fuente === 'ventas' && !d.nif && !d.codigo) anotar(notas.advertencias, 'sin_id_tercero', 'Clientes sin NIT ni código', filaExcel);
 
-    const ambito = '*';
+    // Compras: el ámbito es la serie del documento («ALB» para entradas sin factura). Una carga «solo gastos» declara las
+    // series de gastos y, al sustituir, solo retira lo publicado de esas series.
+    const ambito = perfil.fuente === 'compras' ? (sinFactura ? 'ALB' : String(d.serie)) : '*';
     registros.push({ tipo: perfilId, clave, ambito, fecha: d.fecha, valor: d[vc], fila: filaExcel, datos: d, sinFactura });
   }
 

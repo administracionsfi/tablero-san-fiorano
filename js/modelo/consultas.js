@@ -148,13 +148,32 @@ export function cantidadesPorUnidad(lineas) {
 }
 
 // ---------------- Compras ----------------
-export function consultarCompras(m, f) {
+export const enIntervalos = (fecha, iv) => iv.some(([a, b]) => fecha >= a && fecha <= b);
+
+// Cobertura de compras según el grupo elegido: la de ese grupo; sin grupo, el período común de compras de inventario
+// y gastos (si los gastos se cargaron un mes más, ese mes no entra en los totales de ambos, que quedarían incompletos).
+export function coberturaCompras(m, grupo = '') {
+  return grupo ? (m.cobertura.comprasGrupo?.[grupo] || []) : m.cobertura.compras;
+}
+export function coberturaComprasDoc(m, grupo = '') {
+  return grupo ? (m.cobertura.comprasDocGrupo?.[grupo] || []) : m.cobertura.comprasDocumento;
+}
+export function corteCompras(m, grupo = '') {
+  const iv = coberturaCompras(m, grupo);
+  return iv.length ? iv[iv.length - 1][1] : null;
+}
+
+// todos: true devuelve también lo que queda fuera del período común (cada registro sigue dentro de la cobertura de su
+// grupo); sirve para listados cronológicos, no para totales de compras y gastos juntos.
+export function consultarCompras(m, f, { todos = false } = {}) {
+  const iv = coberturaCompras(m, f.grupo);
+  const enCob = (x) => todos || enIntervalos(x.fecha, iv);
   const items = m.compras.items.filter((x) => pasaFecha(x.fecha, f) && (!f.grupo || x.grupo === f.grupo)
     && (!f.proveedor || x.terceroId === f.proveedor) && (!f.categoria || x.categoria === f.categoria)
-    && (!f.producto || x.referencia === f.producto) && (!f.linea || x.linea === f.linea));
+    && (!f.producto || x.referencia === f.producto) && (!f.linea || x.linea === f.linea) && enCob(x));
   const sinFactura = m.compras.sinFactura.filter((x) => pasaFecha(x.fecha, f) && (!f.grupo || x.grupo === f.grupo)
     && (!f.proveedor || x.terceroId === f.proveedor) && (!f.categoria || x.categoria === f.categoria)
-    && (!f.producto || x.referencia === f.producto));
+    && (!f.producto || x.referencia === f.producto) && enCob(x));
   return { disponible: true, items, sinFactura };
 }
 

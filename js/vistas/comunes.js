@@ -2,7 +2,7 @@
 import { h } from '../util/dom.js';
 import { GRUPOS_COMPRA } from '../modelo/config_defecto.js';
 import { fecha, mesCorto, monedaCorta, pct, variacion, textoVariacion } from '../util/formato.js';
-import { consultarVentas, consultarCompras, metricasVentas, metricasCompras, periodoComparacion, filtrosParaRango, rangoEfectivo, diasCubiertos } from '../modelo/consultas.js';
+import { consultarVentas, consultarCompras, metricasVentas, metricasCompras, periodoComparacion, filtrosParaRango, rangoEfectivo, rangoFiltro, diasCubiertos, coberturaCompras, coberturaComprasDoc } from '../modelo/consultas.js';
 
 export const TIPO_DOC = {
   factura: 'Factura', nota_credito: 'Nota crédito', documento_soporte: 'Documento soporte', ajuste: 'Ajuste / devolución',
@@ -110,8 +110,9 @@ export const rangoTexto = (r) => (r ? `${fecha(r.desde)} – ${fecha(r.hasta)}` 
 export function comparativos(m, f) {
   const cv = consultarVentas(m, f);
   const cc = consultarCompras(m, f);
+  const ivC = coberturaCompras(m, f.grupo);
   const pv = periodoComparacion(f, m.cobertura.ventas);
-  const pc = periodoComparacion(f, m.cobertura.compras);
+  const pc = periodoComparacion(f, ivC);
   const mv = cv.disponible ? metricasVentas(cv.items) : null;
   const mc = metricasCompras(cc.items);
   let mvAnt = null, mcAnt = null;
@@ -119,9 +120,39 @@ export function comparativos(m, f) {
   if (pc.anterior && !pc.motivo) mcAnt = metricasCompras(consultarCompras(m, filtrosParaRango(f, pc.anterior)).items);
   return {
     cv, cc, mv, mc, mvAnt, mcAnt, pv, pc,
-    rv: rangoEfectivo(f, m.cobertura.ventas), rc: rangoEfectivo(f, m.cobertura.compras),
+    rv: rangoEfectivo(f, m.cobertura.ventas), rc: rangoEfectivo(f, ivC),
     etiquetaV: pv.anterior ? `vs ${rangoTexto(pv.anterior)}` : '', etiquetaC: pc.anterior ? `vs ${rangoTexto(pc.anterior)}` : '',
     motivoV: pv.motivo, motivoC: pc.motivo,
+  };
+}
+
+// Un grupo de compras (compras de inventario, gastos) con su propia cobertura: puede llegar más lejos que el período común.
+export function comparativoGrupo(m, f, g) {
+  const fg = { ...f, grupo: g };
+  const iv = coberturaCompras(m, g);
+  const cc = consultarCompras(m, fg);
+  const pc = periodoComparacion(fg, iv);
+  const mcAnt = pc.anterior && !pc.motivo ? metricasCompras(consultarCompras(m, filtrosParaRango(fg, pc.anterior)).items) : null;
+  return { cc, mc: metricasCompras(cc.items), mcAnt, pc, rc: rangoEfectivo(fg, iv), etiqueta: pc.anterior ? `vs ${rangoTexto(pc.anterior)}` : '' };
+}
+
+// Compras de inventario y gastos con períodos cargados distintos dentro del período consultado (por ejemplo, un archivo
+// «solo gastos» de un mes más). Devuelve null si coinciden.
+export function difCoberturaGrupos(m, f) {
+  const cg = m.cobertura.comprasGrupo;
+  if (!cg) return null;
+  const r = rangoFiltro(f);
+  const recorte = (iv) => iv.map(([a, b]) => [a > r.desde ? a : r.desde, b < r.hasta ? b : r.hasta]).filter(([a, b]) => a <= b);
+  const ivC = recorte(cg.compras), ivG = recorte(cg.gastos);
+  if (JSON.stringify(ivC) === JSON.stringify(ivG)) return null;
+  const txt = (iv) => (iv.length ? iv.map(([a, b]) => `${fecha(a)} – ${fecha(b)}`).join(', ') : 'sin datos');
+  const comun = recorte(m.cobertura.compras);
+  const base = `Compras de inventario y gastos tienen períodos cargados distintos: compras de inventario ${txt(ivC)}; gastos ${txt(ivG)}.`;
+  return {
+    compras: txt(ivC), gastos: txt(ivG), comun: txt(comun), hayComun: comun.length > 0, base,
+    texto: comun.length
+      ? `${base} Las cifras de compras y gastos juntos usan solo el período común (${txt(comun)}); cada grupo por separado usa su propio período.`
+      : `${base} En el período consultado no hay un tramo común: las cifras de compras y gastos juntos no están disponibles. Consulte cada grupo por separado.`,
   };
 }
 
@@ -129,11 +160,11 @@ export function comparativos(m, f) {
 // Si ese archivo no cubre por igual los dos períodos (respecto de los días con compras), esa parte no es comparable:
 // se avisa y se informa la variación de las compras netas sin esos documentos. Devuelve null si la comparación es equivalente.
 const COB_DOC = { completo: 'cubre todo el', parcial: 'cubre solo parte del', sin: 'no cubre el' };
-export function comparabilidadSinDetalle(m, rA, rB, mA, mB, [etA, etB] = ['período actual', 'período de comparación']) {
+export function comparabilidadSinDetalle(m, rA, rB, mA, mB, [etA, etB] = ['período actual', 'período de comparación'], grupo = '') {
   if (!rA || !rB || !mA || !mB) return null;
   const estado = (r) => {
-    const conCompras = diasCubiertos(m.cobertura.compras, r.desde, r.hasta);
-    const conDoc = diasCubiertos(m.cobertura.comprasDocumento, r.desde, r.hasta);
+    const conCompras = diasCubiertos(coberturaCompras(m, grupo), r.desde, r.hasta);
+    const conDoc = diasCubiertos(coberturaComprasDoc(m, grupo), r.desde, r.hasta);
     return { conCompras, estado: conDoc === 0 ? 'sin' : conDoc >= conCompras ? 'completo' : 'parcial' };
   };
   const a = estado(rA), b = estado(rB);

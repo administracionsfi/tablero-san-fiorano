@@ -2,7 +2,7 @@
 import { crearAlmacen } from './store/almacen.js';
 import { CONFIG_DEFECTO, mezclarConfig, GRUPOS_COMPRA } from './modelo/config_defecto.js';
 import { construirModelo } from './modelo/datos.js';
-import { FILTROS_VACIOS, APLICA, rangoFiltro, rangoEfectivo } from './modelo/consultas.js';
+import { FILTROS_VACIOS, APLICA, rangoFiltro, rangoEfectivo, coberturaCompras, textosGrupo } from './modelo/consultas.js';
 import { revisarCalidad } from './modelo/calidad.js';
 import { h, limpiar, aviso, guardarPreferencia, leerPreferencia } from './util/dom.js';
 import { fecha, fechaHora, mesCorto, MESES, moneda, numero } from './util/formato.js';
@@ -382,14 +382,20 @@ function pintarBarra() {
   }
 
   const rv = rangoEfectivo(f, m.cobertura.ventas);
-  const rc = rangoEfectivo(f, m.cobertura.compras);
+  const rc = rangoEfectivo(f, coberturaCompras(m, f.grupo));
   const cob = (iv) => (iv.length ? iv.map(([a, b]) => `${mesCorto(a.slice(0, 7))}–${mesCorto(b.slice(0, 7))}`).join(', ') : 'sin datos');
-  const textoCorte = `ventas ${m.fechaCorte.ventas ? fecha(m.fechaCorte.ventas) : 'sin datos'} · compras ${m.fechaCorte.compras ? fecha(m.fechaCorte.compras) : 'sin datos'} · bancos ${m.fechaCorte.bancos ? fecha(m.fechaCorte.bancos) : 'sin extractos'}${m.fechaCorte.inventario ? ` · inventario ${fecha(m.fechaCorte.inventario)}` : ''}`;
+  const fc = (x, vacio = 'sin datos') => (x ? fecha(x) : vacio);
+  // Compras de inventario y gastos se muestran por separado solo si sus períodos cargados difieren (archivo «solo gastos»).
+  const cg = m.cobertura.comprasGrupo;
+  const gruposDistintos = !!cg && JSON.stringify(cg.compras) !== JSON.stringify(cg.gastos);
+  const corteC = gruposDistintos ? `compras ${fc(m.fechaCorte.comprasGrupo.compras)} · gastos ${fc(m.fechaCorte.comprasGrupo.gastos)}` : `compras ${fc(m.fechaCorte.compras)}`;
+  const textoCorte = `ventas ${fc(m.fechaCorte.ventas)} · ${corteC} · bancos ${fc(m.fechaCorte.bancos, 'sin extractos')}${m.fechaCorte.inventario ? ` · inventario ${fecha(m.fechaCorte.inventario)}` : ''}`;
   const textoActualizacion = m.ultimaActualizacion ? fechaHora(m.ultimaActualizacion) : 'sin publicaciones';
+  const etiquetaC = f.grupo ? textosGrupo(f.grupo).nombre : gruposDistintos ? 'compras y gastos (período común)' : 'compras';
   const meta = h('div', { id: 'meta-contexto', class: `meta-contexto${metaMovilAbierta ? ' meta-abierta' : ''}` },
-    h('span', null, h('strong', null, 'Período consultado: '), `ventas ${rv ? `${fecha(rv.desde)} – ${fecha(rv.hasta)}` : 'sin datos'} · compras ${rc ? `${fecha(rc.desde)} – ${fecha(rc.hasta)}` : 'sin datos'}`),
+    h('span', null, h('strong', null, 'Período consultado: '), `ventas ${rv ? `${fecha(rv.desde)} – ${fecha(rv.hasta)}` : 'sin datos'} · ${etiquetaC} ${rc ? `${fecha(rc.desde)} – ${fecha(rc.hasta)}` : 'sin datos'}`),
     h('span', { class: 'meta-sin-movil' }, h('strong', null, 'Fecha de corte: '), textoCorte),
-    h('span', null, h('strong', null, 'Cobertura: '), `ventas ${cob(m.cobertura.ventas)} · compras ${cob(m.cobertura.compras)} · bancos ${m.bancos.extractos.length ? cob(m.cobertura.bancos) : 'sin extractos'}`),
+    h('span', null, h('strong', null, 'Cobertura: '), `ventas ${cob(m.cobertura.ventas)} · ${gruposDistintos ? `compras ${cob(cg.compras)} · gastos ${cob(cg.gastos)}` : `compras ${cob(m.cobertura.compras)}`} · bancos ${m.bancos.extractos.length ? cob(m.cobertura.bancos) : 'sin extractos'}`),
     h('span', { class: 'meta-sin-movil' }, h('strong', null, 'Última actualización: '), textoActualizacion),
     h('span', { class: 'meta-iva meta-sin-movil' }, 'Valores en pesos colombianos, sin IVA.'));
   // Celular: fecha de corte y última actualización siempre visibles en dos líneas; período consultado y cobertura
@@ -424,7 +430,11 @@ function infoExportacion(extra = []) {
     ['Período seleccionado', textoPeriodo(f)],
     ['Filtros activos', tf.length ? tf.join(' | ') : 'Ninguno'],
     ['Fecha de corte – ventas', m.fechaCorte.ventas ? fecha(m.fechaCorte.ventas) : 'Sin datos'],
-    ['Fecha de corte – compras', m.fechaCorte.compras ? fecha(m.fechaCorte.compras) : 'Sin datos'],
+    ...(m.fechaCorte.comprasGrupo && m.fechaCorte.comprasGrupo.compras !== m.fechaCorte.comprasGrupo.gastos
+      ? [['Fecha de corte – compras de inventario', m.fechaCorte.comprasGrupo.compras ? fecha(m.fechaCorte.comprasGrupo.compras) : 'Sin datos'],
+        ['Fecha de corte – gastos', m.fechaCorte.comprasGrupo.gastos ? fecha(m.fechaCorte.comprasGrupo.gastos) : 'Sin datos'],
+        ['Compras y gastos juntos', `Período común hasta ${m.fechaCorte.compras ? fecha(m.fechaCorte.compras) : 'sin datos'}`]]
+      : [['Fecha de corte – compras', m.fechaCorte.compras ? fecha(m.fechaCorte.compras) : 'Sin datos']]),
     ['Fecha de corte – bancos', m.fechaCorte.bancos ? fecha(m.fechaCorte.bancos) : 'Sin extractos'],
     ['Último corte de inventario', m.fechaCorte.inventario ? fecha(m.fechaCorte.inventario) : 'Sin inventario'],
     ['Última actualización publicada', m.ultimaActualizacion ? fechaHora(m.ultimaActualizacion) : 'Sin publicaciones'],

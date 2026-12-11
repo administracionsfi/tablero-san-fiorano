@@ -3,7 +3,8 @@
 // guardar borrador → publicar. Nada se publica hasta confirmar; una carga fallida no altera lo publicado.
 import { h, limpiar, aviso } from '../util/dom.js';
 import { moneda, numero, fecha, fechaHora, pct } from '../util/formato.js';
-import { asignarLinea } from '../modelo/datos.js';
+import { asignarLinea, PREFIJO_GRUPO } from '../modelo/datos.js';
+import { grupoDeSerie } from '../modelo/config_defecto.js';
 import { tarjeta, opc, tabla, avisoCaja, cargando, confirmar, selector } from '../ui/componentes.js';
 import { leerLibro, detectarEncabezado, encabezadosDe, detectarPerfil, detectarMapeo, interpretar, periodoPrincipal, finDeMes, aNumero, aFecha, fechaEnNombre } from '../ingest/lector.js';
 import { PERFILES, TIPOS_CARGA } from '../ingest/perfiles.js';
@@ -80,8 +81,8 @@ function publicadosDeTipo(m, tipo) {
   switch (tipo) {
     case 'ventas_doc': return m.ventas.docs.filter((d) => d.fuente === 'Documento').map((d) => ({ k: d.k, fecha: d.fecha, valor: d.valor, ambito: '*' }));
     case 'ventas_det': return m.ventas.lineas.map((d) => ({ k: d.k, fecha: d.fecha, valor: d.valor, ambito: '*' }));
-    case 'compras_doc': return [...m.compras.docsArchivo.values()].map((d) => ({ k: d.k, fecha: d.fecha, valor: d.baseDoc, ambito: '*' }));
-    case 'compras_det': return [...m.compras.lineas, ...m.compras.sinFactura].map((d) => ({ k: d.k, fecha: d.fecha, valor: d.valor, ambito: '*' }));
+    case 'compras_doc': return [...m.compras.docsArchivo.values()].map((d) => ({ k: d.k, fecha: d.fecha, valor: d.baseDoc, ambito: d.serie, grupo: d.grupo }));
+    case 'compras_det': return [...m.compras.lineas, ...m.compras.sinFactura].map((d) => ({ k: d.k, fecha: d.fecha, valor: d.valor, ambito: d.serie, grupo: d.grupo }));
     case 'banco': return m.bancos.extractos.map((e) => ({ k: e.k, fecha: e.hasta, valor: e.saldoFinal, ambito: `${e.banco}|${e.cuenta4}` }));
     case 'inventario': return m.inventario.items.map((d) => ({ k: d.k, fecha: d.corte, valor: d.valoracion, ambito: d.ambito }));
     default: return [];
@@ -279,7 +280,7 @@ function asistenteExcel(raiz, ctx, it, repintar) {
     leerLibro(it.file).then((libro) => {
       const conDatos = libro.hojas.map((hj, i) => ({ i, n: hj.filas.length })).sort((a, b) => b.n - a.n);
       const corte = fechaEnNombre(it.nombre);
-      it.x = { libro, hojaIdx: conDatos[0]?.i ?? 0, modo: 'agregar', periodo: {}, corte: corte || '', corteOrigen: corte ? 'nombre' : '', almacen: '', almacenOrigen: '' };
+      it.x = { libro, hojaIdx: conDatos[0]?.i ?? 0, modo: 'agregar', alcance: '*', periodo: {}, corte: corte || '', corteOrigen: corte ? 'nombre' : '', almacen: '', almacenOrigen: '' };
       prepararHoja(it.x, ctx);
       repintar();
     }).catch((e) => { it.estado = 'error'; it.mensaje = e.message; est.actual = null; aviso(e.message, 'error'); repintar(); });
@@ -298,7 +299,7 @@ function asistenteExcel(raiz, ctx, it, repintar) {
       h('label', { class: 'campo-grupo' }, h('span', { class: 'campo-etiqueta' }, 'Fila de encabezados'),
         h('input', { type: 'number', class: 'campo', min: '1', value: hoja.inicio + x.filaEnc + 1, onchange: (e) => { x.filaEnc = Math.max(0, +e.target.value - 1 - hoja.inicio); x.encabezados = encabezadosDe(hoja.filas, x.filaEnc); x.mapeo = detectarMapeo(x.encabezados, PERFILES[x.perfilId]); x.resultado = null; repintar(); } })),
       selector({ etiqueta: 'Tipo de archivo', todos: null, valor: x.perfilId, opciones: Object.values(PERFILES).map((p) => ({ id: p.id, nombre: `${p.nombre}${x.puntajes?.[0]?.perfil === p.id ? ' (detectado)' : ''}` })),
-        alCambiar: (v) => { x.perfilId = v; x.mapeo = detectarMapeo(x.encabezados, PERFILES[v]); x.modo = PERFILES[v].corte ? 'sustituir' : 'agregar'; x.resultado = null; repintar(); } }),
+        alCambiar: (v) => { x.perfilId = v; x.mapeo = detectarMapeo(x.encabezados, PERFILES[v]); x.modo = PERFILES[v].corte ? 'sustituir' : 'agregar'; x.alcance = '*'; x.resultado = null; repintar(); } }),
       // Inventario: la fecha de corte y el almacén no vienen en las filas.
       perfil.corte ? h('label', { class: 'campo-grupo' }, h('span', { class: 'campo-etiqueta' }, 'Fecha de corte del inventario *'),
         h('input', { type: 'date', class: 'campo', value: x.corte || '', onchange: (e) => { x.corte = e.target.value; x.corteOrigen = 'manual'; x.resultado = null; repintar(); } })) : null,
@@ -373,8 +374,28 @@ function vistaPrevia(raiz, ctx, it, repintar) {
   const clavesPub = new Set(pub.map((p) => p.k));
   const yaPublicados = res.registros.filter((reg) => clavesPub.has(reg.clave));
   const corte = !!perfil.corte;
-  const ambitos = corte ? [x.almacen || '*'] : ['*'];
-  const enAmbito = (p) => ambitos.includes('*') || ambitos.includes(p.ambito);
+  // Compras: el archivo puede ser el reporte completo o traer un solo grupo (por ejemplo, solo gastos). Un archivo de un
+  // solo grupo cubre solo ese grupo y, al sustituir, solo retira lo publicado de ese grupo.
+  const esCompra = perfil.fuente === 'compras';
+  const alcance = esCompra ? (x.alcance || '*') : '*';
+  const NOMBRE_ALCANCE = { gastos: 'gastos', compras: 'compras de inventario' };
+  const grupoReg = (reg) => (reg.sinFactura ? 'compras' : grupoDeSerie(reg.datos.serie, ctx.config));
+  const seriesPorGrupo = new Map();
+  if (esCompra) {
+    for (const reg of res.registros) {
+      const g = grupoReg(reg);
+      const s = reg.sinFactura ? 'entradas sin factura' : reg.datos.serie;
+      if (!seriesPorGrupo.has(g)) seriesPorGrupo.set(g, new Map());
+      const mg = seriesPorGrupo.get(g);
+      mg.set(s, (mg.get(s) || 0) + 1);
+    }
+  }
+  const fueraAlcance = alcance === '*' ? [] : res.registros.filter((reg) => grupoReg(reg) !== alcance);
+  const seriesDelGrupo = (g) => [...new Set([...Object.keys(ctx.config.series_compras || {}).filter((s) => grupoDeSerie(s, ctx.config) === g),
+    ...[...(seriesPorGrupo.get(g)?.keys() || [])].filter((s) => s !== 'entradas sin factura')])];
+  const ambitos = corte ? [x.almacen || '*']
+    : alcance !== '*' ? [`${PREFIJO_GRUPO}${alcance}`, ...seriesDelGrupo(alcance), ...(alcance === 'compras' ? ['ALB'] : [])] : ['*'];
+  const enAmbito = (p) => (alcance !== '*' ? p.grupo === alcance : ambitos.includes('*') || ambitos.includes(p.ambito));
   const enPeriodo = x.periodo.desde && x.periodo.hasta ? pub.filter((p) => p.fecha >= x.periodo.desde && p.fecha <= x.periodo.hasta && enAmbito(p)) : [];
   const fuera = res.registros.filter((reg) => x.periodo.desde && x.periodo.hasta && (reg.fecha < x.periodo.desde || reg.fecha > x.periodo.hasta));
   const solapes = (x.cargasTipo || []).filter((c) => c.periodo_desde && x.periodo.desde && c.periodo_desde <= x.periodo.hasta && c.periodo_hasta >= x.periodo.desde);
@@ -403,7 +424,26 @@ function vistaPrevia(raiz, ctx, it, repintar) {
 
   const avisos = [];
   if (x.repetido?.length) avisos.push(avisoCaja(`Este mismo archivo ya fue cargado (${x.repetido.map((c) => `${c.archivo}, ${c.estado}, ${fechaHora(c.publicado_en || c.creado_en)}`).join('; ')}). Si lo publica de nuevo, los documentos existentes no se duplicarán.`, 'aviso'));
-  if (solapes.length) avisos.push(avisoCaja(`Ya hay información publicada de este tipo que se cruza con el período (${solapes.map((c) => `${c.archivo}: ${fecha(c.periodo_desde)} – ${fecha(c.periodo_hasta)}`).join('; ')}). «Agregar» incorpora solo lo nuevo; «Sustituir» reemplaza todo lo publicado de este tipo en el período.`, 'aviso'));
+  if (solapes.length) avisos.push(avisoCaja(`Ya hay información publicada de este tipo que se cruza con el período (${solapes.map((c) => `${c.archivo}: ${fecha(c.periodo_desde)} – ${fecha(c.periodo_hasta)}`).join('; ')}). «Agregar» incorpora solo lo nuevo; «Sustituir» reemplaza ${alcance !== '*' ? `solo lo publicado de ${NOMBRE_ALCANCE[alcance]}` : 'todo lo publicado'} de este tipo en el período.`, 'aviso'));
+  // Contenido del archivo (compras): validación del grupo declarado y sugerencia si el archivo trae un solo grupo.
+  const listaSeries = (g) => [...(seriesPorGrupo.get(g) || new Map()).entries()].map(([s, n]) => `${s} (${numero(n)})`).join(', ');
+  if (fueraAlcance.length) {
+    const otros = [...seriesPorGrupo.keys()].filter((g) => g !== alcance);
+    avisos.push(avisoCaja(`Declaró que el archivo trae solo ${NOMBRE_ALCANCE[alcance]}, pero ${numero(fueraAlcance.length)} registro(s) son de otro grupo, por ${moneda(fueraAlcance.reduce((a, reg) => a + (reg.valor || 0), 0))}: ${otros.map((g) => `${g === 'sin_grupo' ? 'series sin grupo' : NOMBRE_ALCANCE[g] || g}: ${listaSeries(g)}`).join('; ')}. Si es el reporte completo, elija «Compras y gastos». Las series sin grupo se asignan en Configuración → Series de documentos de compra.`, 'error'));
+  } else if (alcance !== '*') {
+    const otro = alcance === 'gastos' ? 'compras' : 'gastos';
+    const otroCubierto = x.periodo.desde && x.periodo.hasta && (ctx.m?.cobertura?.comprasGrupo?.[otro] || []).some(([a, b]) => a <= x.periodo.desde && b >= x.periodo.hasta);
+    avisos.push(avisoCaja(`El período declarado cubrirá solo ${alcance === 'gastos' ? 'los gastos' : 'las compras de inventario'} (series ${listaSeries(alcance) || '—'}). ${otroCubierto
+      ? `${otro === 'compras' ? 'Las compras de inventario ya publicadas' : 'Los gastos ya publicados'} de esas fechas no se modifican.`
+      : `${otro === 'compras' ? 'Las compras de inventario' : 'Los gastos'} de las fechas sin archivo propio figurarán como «sin datos» hasta que se cargue, y las cifras de compras y gastos juntos usarán solo el período común.`}`, 'info'));
+  } else if (esCompra) {
+    const presentes = ['compras', 'gastos'].filter((g) => seriesPorGrupo.has(g));
+    if (presentes.length === 1 && !seriesPorGrupo.has('sin_grupo')) {
+      const g = presentes[0];
+      const otro = g === 'gastos' ? 'compras de inventario' : 'gastos';
+      avisos.push(avisoCaja(`Este archivo solo trae ${NOMBRE_ALCANCE[g]} (series ${listaSeries(g)}). Si es un reporte solo de ${NOMBRE_ALCANCE[g]}, elija «Solo ${NOMBRE_ALCANCE[g]}» en «Contenido del archivo»: así ${g === 'gastos' ? 'las compras de inventario' : 'los gastos'} de estas fechas figurarán como «sin datos» y no como cero. Si en el período de verdad no hubo ${otro}, deje «Compras y gastos».`, 'info'));
+    }
+  }
   if (fuera.length) {
     const ej = fuera.slice(0, 5).map((reg) => `fila ${reg.fila} (${fecha(reg.fecha)}, ${moneda(reg.valor)})`).join('; ');
     avisos.push(h('div', { class: `caja ${x.excluirFuera ? 'caja-aviso' : 'caja-error'}`, role: 'note' },
@@ -414,7 +454,7 @@ function vistaPrevia(raiz, ctx, it, repintar) {
     avisos.push(avisoCaja(enPeriodo.length
       ? `Al publicar se retirará el inventario ya publicado ${x.almacen ? `del almacén ${x.almacen} ` : ''}con corte ${fecha(x.corte)} (${numero(enPeriodo.length)} referencias, valoración ${moneda(enPeriodo.reduce((a, p) => a + (p.valor || 0), 0))}) y se reemplazará por este archivo. Se puede revertir.`
       : `No hay inventario publicado ${x.almacen ? `del almacén ${x.almacen} ` : ''}con corte ${fecha(x.corte)}: se incorporará como un corte nuevo. Los cortes de otras fechas se conservan.`, enPeriodo.length ? 'aviso' : 'info'));
-  } else if (x.modo === 'sustituir') avisos.push(avisoCaja(`Al publicar se retirarán ${numero(enPeriodo.length)} registro(s) publicados de «${TIPOS_CARGA[x.perfilId]}» entre ${fecha(x.periodo.desde)} y ${fecha(x.periodo.hasta)} (suma ${moneda(enPeriodo.reduce((a, p) => a + (p.valor || 0), 0))}) y se reemplazarán por este archivo. Se puede revertir.`, 'aviso'));
+  } else if (x.modo === 'sustituir') avisos.push(avisoCaja(`Al publicar se retirarán ${numero(enPeriodo.length)} registro(s) publicados de «${TIPOS_CARGA[x.perfilId]}»${alcance !== '*' ? ` (solo ${NOMBRE_ALCANCE[alcance]})` : ''} entre ${fecha(x.periodo.desde)} y ${fecha(x.periodo.hasta)} (suma ${moneda(enPeriodo.reduce((a, p) => a + (p.valor || 0), 0))}) y se reemplazarán por este archivo. Se puede revertir.`, 'aviso'));
   else if (corte && enPeriodo.length) avisos.push(avisoCaja(`Ya hay inventario publicado con corte ${fecha(x.corte)}. Con «Agregar» solo se incorporan referencias nuevas: las existentes no se actualizan aunque cambie su existencia. Para corregir el corte, use «Sustituir».`, 'aviso'));
 
   // Inventario: clasificación por línea según la parametrización vigente (catálogo maestro y reglas).
@@ -435,7 +475,7 @@ function vistaPrevia(raiz, ctx, it, repintar) {
     corte ? { id: 'linea', titulo: 'Línea (parametrización)', valor: (reg) => asignarLinea(reg.datos.referencia, '', ctx.config).linea } : null,
     { id: 'dup', titulo: 'Estado', valor: (reg) => (clavesPub.has(reg.clave) ? 'Ya publicado' : reg.sinFactura ? 'Sin factura' : 'Nuevo') }].filter(Boolean);
 
-  const puedeGuardar = r.registros > 0 && (!fuera.length || x.excluirFuera) && x.periodo.desde && x.periodo.hasta && x.periodo.desde <= x.periodo.hasta;
+  const puedeGuardar = r.registros > 0 && (!fuera.length || x.excluirFuera) && !fueraAlcance.length && x.periodo.desde && x.periodo.hasta && x.periodo.desde <= x.periodo.hasta;
   const fueraSet = new Set(x.excluirFuera ? fuera : []);
   const regs = () => res.registros.filter((reg) => !fueraSet.has(reg)).map(({ sinFactura, ...reg }) => reg);
   const carga = () => ({
@@ -450,7 +490,7 @@ function vistaPrevia(raiz, ctx, it, repintar) {
     const b = e.currentTarget;
     const texto = corte
       ? `Se publicará el inventario ${x.almacen ? `del almacén ${x.almacen} ` : ''}con corte ${fecha(x.corte)}: ${numero(regs().length)} referencias, valoración ${moneda(r.suma)}${x.modo === 'sustituir' && enPeriodo.length ? `, en reemplazo de las ${numero(enPeriodo.length)} publicadas para ese corte` : ''}. Jaime verá la información actualizada.`
-      : `Se publicarán ${numero(regs().filter((reg) => !clavesPub.has(reg.clave)).length)} registro(s) nuevos de «${TIPOS_CARGA[x.perfilId]}» (${numero(yaPublicados.length)} ya existían y no se duplicarán)${x.modo === 'sustituir' ? ` y se sustituirán ${numero(enPeriodo.length)} registro(s) publicados del período` : ''}. Jaime verá la información actualizada.`;
+      : `Se publicarán ${numero(regs().filter((reg) => !clavesPub.has(reg.clave)).length)} registro(s) nuevos de «${TIPOS_CARGA[x.perfilId]}»${alcance !== '*' ? ` (solo ${NOMBRE_ALCANCE[alcance]})` : ''} (${numero(yaPublicados.length)} ya existían y no se duplicarán)${x.modo === 'sustituir' ? ` y se sustituirán ${numero(enPeriodo.length)} registro(s) publicados del período` : ''}. Jaime verá la información actualizada.`;
     const ok = await confirmar('Publicar información', texto, { aceptar: 'Publicar' });
     if (ok) guardarYPublicar(ctx, it, carga(), regs(), true, b);
   } }, 'Guardar y publicar');
@@ -465,7 +505,9 @@ function vistaPrevia(raiz, ctx, it, repintar) {
 
   raiz.appendChild(tarjeta(corte ? '5. Corte y publicación' : '5. Período y publicación', opc({ nota: corte
     ? 'El inventario es una foto a la fecha de corte: no se suma entre fechas. Cada consulta muestra el último corte disponible hasta el fin del período seleccionado.'
-    : 'El período declarado define la cobertura: los meses dentro del período sin documentos se mostrarán como cero; fuera del período, como «sin datos».' }),
+    : `El período declarado define la cobertura: los meses dentro del período sin documentos se mostrarán como cero; fuera del período, como «sin datos».${esCompra ? ' Indique también si el archivo trae compras y gastos, o solo uno de los dos.' : ''}` }),
+    esCompra ? h('div', { class: 'filtros-periodo' }, selector({ etiqueta: 'Contenido del archivo', todos: null, valor: alcance, alCambiar: (v) => { x.alcance = v; repintar(); },
+      opciones: [{ id: '*', nombre: 'Compras y gastos (reporte completo)' }, { id: 'gastos', nombre: 'Solo gastos' }, { id: 'compras', nombre: 'Solo compras de inventario' }] })) : null,
     corte ? h('div', { class: 'filtros-periodo' },
       h('div', { class: 'campo-grupo' }, h('span', { class: 'campo-etiqueta' }, 'Fecha de corte'), h('strong', null, fecha(x.corte))),
       selector({ etiqueta: 'Modo de incorporación', todos: null, valor: x.modo, alCambiar: (v) => { x.modo = v; repintar(); }, opciones: [

@@ -25,8 +25,9 @@ export function revisarCalidad(m, config) {
   });
 
   // 3. Detalle sin documento (solo dentro del período cubierto por el archivo por documento)
-  const ivDoc = m.cobertura.comprasDocumento;
-  const detSinDoc = m.compras.docs.filter((d) => !d.enArchivoDocumento && ivDoc.length && enCobertura(d.fecha, ivDoc));
+  // Un archivo por documento «solo gastos» no cubre los documentos de compras de inventario de esas fechas.
+  const ivDoc = (g) => m.cobertura.comprasDocGrupo?.[g || 'sin_grupo'] || m.cobertura.comprasDocumento;
+  const detSinDoc = m.compras.docs.filter((d) => !d.enArchivoDocumento && enCobertura(d.fecha, ivDoc(d.grupo)));
   add({
     id: 'det_sin_doc', titulo: 'Documentos del detalle de compras que no están en el archivo por documento', nivel: detSinDoc.length ? 'advertencia' : 'ok',
     n: detSinDoc.length, monto: detSinDoc.reduce((a, x) => a + x.valor, 0), filas: detSinDoc,
@@ -119,6 +120,18 @@ export function revisarCalidad(m, config) {
       id: `cobertura_${fuente}`, titulo: `Meses sin información completa de ${titulo}`, nivel: faltan.length ? 'advertencia' : 'ok',
       n: faltan.length, filas: faltan, columnasPropias: true,
       regla: 'Se compara el período declarado de cada carga publicada contra los días de cada mes.',
+    });
+  }
+
+  // 9 b. Compras de inventario y gastos cargados hasta fechas distintas (archivos «solo gastos» o «solo compras»)
+  const cg = m.cobertura.comprasGrupo;
+  if (cg && JSON.stringify(cg.compras) !== JSON.stringify(cg.gastos)) {
+    const dma = (s) => s.split('-').reverse().join('/');
+    const txt = (iv) => (iv.length ? iv.map(([a, b]) => `${dma(a)} a ${dma(b)}`).join(', ') : 'sin datos');
+    add({
+      id: 'cobertura_grupos', titulo: 'Compras de inventario y gastos tienen períodos cargados distintos', nivel: 'advertencia',
+      descripcion: `Compras de inventario: ${txt(cg.compras)}. Gastos: ${txt(cg.gastos)}. Período común: ${txt(m.cobertura.compras)}.`,
+      regla: 'Se compara el período declarado de las cargas de compras: un archivo «solo gastos» cubre solo los gastos (y uno «solo compras», solo las compras de inventario). Las cifras de compras y gastos juntos usan el período común; cada grupo por separado, el suyo. Cargue el archivo del grupo que falta para completar el período.',
     });
   }
 

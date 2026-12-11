@@ -49,6 +49,27 @@ export function unirIntervalos(iv) {
   return out;
 }
 
+// Días cubiertos a la vez por dos listas de intervalos ya unidas (ordenadas y sin solapes).
+export function intersecarIntervalos(a, b) {
+  const out = [];
+  let i = 0, j = 0;
+  while (i < a.length && j < b.length) {
+    const x = a[i][0] > b[j][0] ? a[i][0] : b[j][0];
+    const y = a[i][1] < b[j][1] ? a[i][1] : b[j][1];
+    if (x <= y) out.push([x, y]);
+    if (a[i][1] < b[j][1]) i++; else j++;
+  }
+  return unirIntervalos(out);
+}
+
+// Contenido declarado de una carga de compras: el reporte completo («*») o un solo grupo
+// («grupo:gastos» o «grupo:compras» dentro de sus ámbitos; el resto de ámbitos son las series que puede sustituir).
+export const PREFIJO_GRUPO = 'grupo:';
+export function alcanceCarga(c) {
+  const g = (c.ambitos || []).find((a) => a.startsWith(PREFIJO_GRUPO));
+  return g ? g.slice(PREFIJO_GRUPO.length) : '*';
+}
+
 export function construirModelo(registros, cargasTodas, config) {
   const cargas = cargasTodas.filter((c) => c.estado === 'publicada');
   const cargaPorId = new Map(cargasTodas.map((c) => [c.id, c]));
@@ -235,17 +256,27 @@ export function construirModelo(registros, cargasTodas, config) {
 
   // ---------------- Cobertura y cortes ----------------
   const intervalos = (ts) => unirIntervalos(cargas.filter((c) => ts.includes(c.tipo)).map((c) => [c.periodo_desde, c.periodo_hasta]));
+  // Compras: un grupo queda cubierto por las cargas del reporte completo y por las declaradas solo para ese grupo
+  // (por ejemplo, un archivo «solo gastos» no cubre las compras de inventario de esas fechas: siguen sin datos).
+  const ivCompras = (ts, g) => unirIntervalos(cargas.filter((c) => ts.includes(c.tipo) && [g, '*'].includes(alcanceCarga(c))).map((c) => [c.periodo_desde, c.periodo_hasta]));
+  const porGrupo = (ts) => Object.fromEntries(ORDEN_GRUPOS.map((g) => [g, ivCompras(ts, g)]));
+  const comprasGrupo = porGrupo(['compras_doc', 'compras_det']);
+  const comprasDocGrupo = porGrupo(['compras_doc']);
   const cobertura = {
     ventas: intervalos(['ventas_doc', 'ventas_det']),
     ventasDetalle: intervalos(['ventas_det']),
     ventasDocumento: intervalos(['ventas_doc']),
-    compras: intervalos(['compras_doc', 'compras_det']),
+    // Compras y gastos juntos: solo el período común, en que ambos grupos tienen información.
+    compras: intersecarIntervalos(comprasGrupo.compras, comprasGrupo.gastos),
+    comprasGrupo,
     comprasDetalle: intervalos(['compras_det']),
-    comprasDocumento: intervalos(['compras_doc']),
+    comprasDocumento: intersecarIntervalos(comprasDocGrupo.compras, comprasDocGrupo.gastos),
+    comprasDocGrupo,
     bancos: unirIntervalos(extractos.map((e) => [e.desde, e.hasta])),
   };
   const fin = (iv) => (iv.length ? iv[iv.length - 1][1] : null);
   const fechaCorte = { ventas: fin(cobertura.ventas), compras: fin(cobertura.compras), bancos: extractos.length ? extractos.map((e) => e.hasta).sort().pop() : null,
+    comprasGrupo: { compras: fin(comprasGrupo.compras), gastos: fin(comprasGrupo.gastos) },
     inventario: cortesInventario.length ? cortesInventario[cortesInventario.length - 1] : null };
   const ultimaActualizacion = cargas.map((c) => c.publicado_en).filter(Boolean).sort().pop() || null;
 

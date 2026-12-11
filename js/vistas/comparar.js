@@ -2,9 +2,9 @@
 import { h } from '../util/dom.js';
 import { variacion, textoVariacion, fecha, mesLargo, pct, moneda, numero } from '../util/formato.js';
 import { tarjeta, opc, tabla, pestanas, selector, avisoCaja } from '../ui/componentes.js';
-import { comparabilidadSinDetalle } from './comunes.js';
+import { comparabilidadSinDetalle, difCoberturaGrupos } from './comunes.js';
 import { grafico, COLORES } from '../ui/graficos.js';
-import { consultarVentas, consultarCompras, metricasVentas, metricasCompras, estadoCobertura, restarAnio, saldosAlCierre } from '../modelo/consultas.js';
+import { consultarVentas, consultarCompras, metricasVentas, metricasCompras, estadoCobertura, restarAnio, saldosAlCierre, coberturaCompras, corteCompras } from '../modelo/consultas.js';
 
 const est = { modo: 'mes', mes: '', anio: '', a: { desde: '', hasta: '' }, b: { desde: '', hasta: '' } };
 
@@ -19,7 +19,9 @@ export function render(raiz, ctx) {
     { id: 'mes', nombre: 'Mes vs mismo mes del año anterior' }, { id: 'acumulado', nombre: 'Acumulado del año' }, { id: 'libre', nombre: 'Dos períodos' },
   ], est.modo, (id) => { est.modo = id; ctx.setFiltros({}); }));
 
-  const fin = [m.fechaCorte.ventas, m.fechaCorte.compras].filter(Boolean).sort().pop();
+  // Corte de compras según el grupo elegido (sin grupo, el período común de compras y gastos).
+  const corteC = corteCompras(m, ctx.f.grupo);
+  const fin = [m.fechaCorte.ventas, corteC].filter(Boolean).sort().pop();
   if (!fin) { raiz.appendChild(avisoCaja('No hay datos publicados para comparar.', 'info')); return; }
   const meses = [...new Set([...m.ventas.docs, ...m.compras.items].map((x) => x.ym))].sort().reverse();
   const anios = [...new Set(meses.map((x) => x.slice(0, 4)))].sort().reverse();
@@ -35,7 +37,7 @@ export function render(raiz, ctx) {
   } else if (est.modo === 'acumulado') {
     if (!est.anio || !anios.includes(est.anio)) est.anio = anios[0];
     // Corte común: el menor de los cortes de ventas y compras dentro del año, para cobertura equivalente.
-    const cortes = [m.fechaCorte.ventas, m.fechaCorte.compras].filter((x) => x && x.startsWith(est.anio));
+    const cortes = [m.fechaCorte.ventas, corteC].filter((x) => x && x.startsWith(est.anio));
     const corte = cortes.length ? cortes.sort()[0] : `${est.anio}-12-31`;
     A = { desde: `${est.anio}-01-01`, hasta: corte };
     B = { desde: restarAnio(A.desde), hasta: restarAnio(A.hasta) };
@@ -65,7 +67,8 @@ function comparar(raiz, ctx, A, B, titulo, controles) {
   const cA = metricasCompras(consultarCompras(m, fA).items), cB = metricasCompras(consultarCompras(m, fB).items);
   const cob = (iv, r) => estadoCobertura(iv, r.desde, r.hasta);
   const cobV = [cob(m.cobertura.ventas, A), cob(m.cobertura.ventas, B)];
-  const cobC = [cob(m.cobertura.compras, A), cob(m.cobertura.compras, B)];
+  const ivC = coberturaCompras(m, f.grupo);
+  const cobC = [cob(ivC, A), cob(ivC, B)];
   const ext = m.bancos.extractos.filter((e) => (!f.banco || e.banco === f.banco) && (!f.cuenta || e.cuentaId === f.cuenta));
   const sA = saldosAlCierre(ext, A.hasta), sB = saldosAlCierre(ext, B.hasta);
 
@@ -102,8 +105,12 @@ function comparar(raiz, ctx, A, B, titulo, controles) {
   if (!cvA.disponible) avisos.push(cvA.motivo);
   if (cobV[0].estado !== cobV[1].estado) avisos.push(`Cobertura de ventas distinta: A ${TXT_COB[cobV[0].estado]} (${cobV[0].cubiertos} de ${cobV[0].total} días), B ${TXT_COB[cobV[1].estado]} (${cobV[1].cubiertos} de ${cobV[1].total} días).`);
   if (cobC[0].estado !== cobC[1].estado) avisos.push(`Cobertura de compras distinta: A ${TXT_COB[cobC[0].estado]} (${cobC[0].cubiertos} de ${cobC[0].total} días), B ${TXT_COB[cobC[1].estado]} (${cobC[1].cubiertos} de ${cobC[1].total} días).`);
-  const compSin = comparabilidadSinDetalle(m, A, B, cA, cB, ['período A', 'período B']);
+  const compSin = comparabilidadSinDetalle(m, A, B, cA, cB, ['período A', 'período B'], f.grupo);
   if (compSin) avisos.push(compSin.texto);
+  if (!f.grupo) {
+    const dif = difCoberturaGrupos(m, { anio: '', mes: '', desde: A.desde < B.desde ? A.desde : B.desde, hasta: A.hasta > B.hasta ? A.hasta : B.hasta });
+    if (dif) avisos.push(`${dif.base} ${dif.hayComun ? `Sin elegir un grupo, las cifras de compras y gastos de esta comparación usan solo el período común (${dif.comun}).` : 'No hay un tramo común en estas fechas, así que las cifras de compras y gastos juntos no están disponibles.'} Para comparar un grupo hasta su último mes cargado, elíjalo en el filtro «Compras o gastos».`);
+  }
 
   const columnas = [
     { id: 'grupo', titulo: 'Módulo' }, { id: 'metrica', titulo: 'Indicador' },

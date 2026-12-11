@@ -3,7 +3,7 @@ import { h } from '../util/dom.js';
 import { fecha } from '../util/formato.js';
 import { tarjeta, opc, tabla, pestanas, selector, avisoCaja } from '../ui/componentes.js';
 import { grafico, COLORES, leyendaCobertura } from '../ui/graficos.js';
-import { consultarVentas, consultarCompras, consultarBancos, mesesDeRango, serieMensual, rangoFiltro, textosGrupo } from '../modelo/consultas.js';
+import { consultarVentas, consultarCompras, consultarBancos, mesesDeRango, serieMensual, rangoFiltro, textosGrupo, coberturaCompras } from '../modelo/consultas.js';
 import { ORDEN_GRUPOS } from '../modelo/config_defecto.js';
 import { etiquetasMes, TIPO_DOC } from './comunes.js';
 
@@ -17,7 +17,7 @@ export function render(raiz, ctx) {
 }
 
 function rangoGlobal(m, f) {
-  const extremos = [...m.cobertura.ventas, ...m.cobertura.compras, ...m.cobertura.bancos];
+  const extremos = [...m.cobertura.ventas, ...Object.values(m.cobertura.comprasGrupo || {}).flat(), ...m.cobertura.bancos];
   if (!extremos.length) return null;
   const r = rangoFiltro(f);
   const min = extremos.map((x) => x[0]).sort()[0];
@@ -34,20 +34,23 @@ function evolucion(raiz, ctx) {
   const meses = mesesDeRango(r.desde, r.hasta, f.mes);
   const et = etiquetasMes(meses);
   const cv = consultarVentas(m, f);
-  const cc = consultarCompras(m, f);
+  // Cada grupo con su propia cobertura: si los gastos se cargaron un mes más, ese mes muestra gastos y deja las compras sin datos.
+  const cc = consultarCompras(m, f, { todos: true });
   const sv = cv.disponible ? serieMensual(cv.items, meses, m.cobertura.ventas) : null;
-  const sc = serieMensual(cc.items, meses, m.cobertura.compras);
 
   raiz.appendChild(tarjeta('Ventas netas por mes', sv ? grafico({ titulo: 'Ventas netas sin IVA', etiquetas: et, series: [{ nombre: 'Ventas netas', datos: sv.map((x) => x.valor), color: COLORES.ventas }],
     alClic: (i) => ctx.irA('ventas', { filtros: { anio: meses[i].slice(0, 4), mes: meses[i].slice(5), desde: '', hasta: '' } }), nota: leyendaCobertura(sv) || null }) : avisoCaja(cv.motivo, 'info')));
   // Compras (de inventario) y gastos apilados, según el grupo de la serie del documento.
   const COLOR_GRUPO = { compras: COLORES.compras, gastos: COLORES.gastos, sin_grupo: COLORES.neutro };
   const grupos = ORDEN_GRUPOS.filter((g) => (!f.grupo || f.grupo === g) && cc.items.some((x) => (x.grupo || 'sin_grupo') === g));
-  const seriesC = (grupos.length ? grupos : ['compras']).map((g) => ({ nombre: textosGrupo(g).netas, grupo: g, color: COLOR_GRUPO[g], pila: 'a',
-    datos: serieMensual(cc.items.filter((x) => (x.grupo || 'sin_grupo') === g), meses, m.cobertura.compras).map((x) => x.valor) }));
+  const sG = (grupos.length ? grupos : [f.grupo || 'compras']).map((g) => [g, serieMensual(cc.items.filter((x) => (x.grupo || 'sin_grupo') === g), meses, coberturaCompras(m, g))]);
+  const seriesC = sG.map(([g, s]) => ({ nombre: textosGrupo(g).netas, grupo: g, color: COLOR_GRUPO[g], pila: 'a', datos: s.map((x) => x.valor) }));
+  const leyendas = sG.map(([g, s]) => [g, leyendaCobertura(s)]);
+  const notaC = leyendas.every(([, l]) => l === leyendas[0][1]) ? leyendas[0][1] || null
+    : leyendas.filter(([, l]) => l).map(([g, l]) => `${textosGrupo(g).titulo} — ${l}`).join(' ');
   const TG = textosGrupo(f.grupo);
   raiz.appendChild(tarjeta(`${TG.netas} por mes`, grafico({ titulo: `${TG.netas} sin IVA`, etiquetas: et, series: seriesC, apilado: seriesC.length > 1,
-    alClic: (i, ds) => ctx.irA('compras', { filtros: { anio: meses[i].slice(0, 4), mes: meses[i].slice(5), desde: '', hasta: '', ...(seriesC[ds]?.grupo ? { grupo: seriesC[ds].grupo } : {}) } }), nota: leyendaCobertura(sc) || null })));
+    alClic: (i, ds) => ctx.irA('compras', { filtros: { anio: meses[i].slice(0, 4), mes: meses[i].slice(5), desde: '', hasta: '', ...(seriesC[ds]?.grupo ? { grupo: seriesC[ds].grupo } : {}) } }), nota: notaC })));
 
   const ext = consultarBancos(m, f);
   if (!m.bancos.extractos.length) {
@@ -70,7 +73,8 @@ function detalle(raiz, ctx) {
   if (cv.disponible) {
     for (const x of cv.items) filas.push({ ...x, modulo: 'Ventas', tipo: TIPO_DOC[x.tipoDoc] || x.tipoDoc, documento: `${x.serie}-${x.numero}`, detalleTxt: x.referencia ? `${x.referencia} · ${x.descripcion}` : (x.canal || '') });
   }
-  const cc = consultarCompras(m, f);
+  // Listado cronológico: incluye los documentos de cada grupo aunque queden fuera del período común de compras y gastos.
+  const cc = consultarCompras(m, f, { todos: true });
   const ks = new Set(cc.items.map((x) => x.docK));
   for (const d of m.compras.docs) if (ks.has(d.docK)) filas.push({ ...d, modulo: d.grupo === 'gastos' ? 'Gastos' : 'Compras', tipo: TIPO_DOC[d.tipoDoc] || d.tipoDoc, documento: `${d.serie}-${d.numero}`, detalleTxt: `${d.nLineas || 0} línea(s)` });
   for (const e of consultarBancos(m, f)) filas.push({ ...e, fecha: e.hasta, modulo: 'Bancos', tipo: 'Corte de extracto', documento: e.cuentaId, tercero: e.banco, valor: e.saldoFinal, detalleTxt: `Saldo inicial ${fecha(e.desde)}; valor = saldo final` });

@@ -3,9 +3,9 @@ import { h } from '../util/dom.js';
 import { variacion, pct, moneda, monedaCorta, mesLargo } from '../util/formato.js';
 import { kpi, kpiPrincipal, tarjeta, opc, vacio, tabla, avisoCaja, avisoPlegable, notaPlegable, indiceSecciones, irASeccion, esMovil, MQ_MOVIL, pestanas } from '../ui/componentes.js';
 import { grafico, COLORES, colorCategoria, leyendaCobertura } from '../ui/graficos.js';
-import { ranking, concentracion, agrupar, mesesDeRango, serieMensual, restarAnio, consultarCompras, filtrosParaRango, estadoCobertura, APLICA, textosGrupo } from '../modelo/consultas.js';
+import { ranking, concentracion, agrupar, mesesDeRango, serieMensual, restarAnio, consultarCompras, filtrosParaRango, estadoCobertura, APLICA, textosGrupo, coberturaCompras, coberturaComprasDoc } from '../modelo/consultas.js';
 import { ORDEN_CATEGORIAS, GRUPOS_COMPRA, ORDEN_GRUPOS, grupoDeSerie } from '../modelo/config_defecto.js';
-import { comparativos, comparabilidadSinDetalle, COLS_COMPRAS_ITEM, COLS_COMPRAS_DOC, etiquetasMes, rangoTexto } from './comunes.js';
+import { comparativos, comparabilidadSinDetalle, difCoberturaGrupos, COLS_COMPRAS_ITEM, COLS_COMPRAS_DOC, etiquetasMes, rangoTexto } from './comunes.js';
 
 const ordenCat = (a, b) => {
   const ia = ORDEN_CATEGORIAS.indexOf(a), ib = ORDEN_CATEGORIAS.indexOf(b);
@@ -49,10 +49,23 @@ export function render(raiz, ctx) {
     raiz.appendChild(avisoCaja(`${ajenos.length === 1 ? 'El filtro' : 'Los filtros'} de ${ajenos.map((k) => FILTROS_AJENOS[k].toLowerCase()).join(' y ')} no ${ajenos.length === 1 ? 'aplica' : 'aplican'} a compras: no existe una relación documentada con las compras, así que las cifras de esta sección no ${ajenos.length === 1 ? 'lo consideran' : 'los consideran'}.`, 'info'));
   }
 
+  // Compras de inventario y gastos con períodos cargados distintos: «Compras y gastos» usa el período común.
+  const difGrupos = f.grupo ? null : difCoberturaGrupos(m, f);
+  if (difGrupos) {
+    raiz.appendChild(h('div', { class: 'caja caja-aviso', role: 'note' }, difGrupos.base, ' ',
+      difGrupos.hayComun ? `Sin elegir un grupo, todas las cifras de esta sección usan el período común (${difGrupos.comun}). Para ver un grupo hasta su último mes cargado:`
+        : 'En el período consultado no hay un tramo común, así que las cifras de compras y gastos juntos no están disponibles. Elija un grupo:', ' ',
+      h('button', { type: 'button', class: 'btn-enlace', onclick: () => ctx.setFiltros({ grupo: 'compras' }) }, 'Ver solo compras'), ' · ',
+      h('button', { type: 'button', class: 'btn-enlace', onclick: () => ctx.setFiltros({ grupo: 'gastos' }) }, 'Ver solo gastos')));
+  }
+
   const c = comparativos(m, f);
   const mc = c.mc, ant = c.mcAnt;
   const items = c.cc.items;
   const hayComparacion = !!(c.pc.anterior && !c.motivoC);
+  // Sin cobertura en el período, las cifras no están disponibles (no son cero).
+  const nd = (v) => (c.rc ? v : null);
+  const ivC = coberturaCompras(m, f.grupo);
 
   // ---- Documentos en la selección
   // Con filtros de categoría, referencia o línea, un documento puede quedar solo en parte dentro de la selección.
@@ -103,7 +116,7 @@ export function render(raiz, ctx) {
   const ksDocs = new Set(items.map((x) => x.docK));
   const docs = m.compras.docs.filter((d) => ksDocs.has(d.docK));
   // El cruce documento ↔ detalle solo es posible donde hay archivo por documento; si no lo hay, el dato no está disponible (no es cero).
-  const cobDoc = c.rc ? estadoCobertura(m.cobertura.comprasDocumento, c.rc.desde, c.rc.hasta).estado : 'sin';
+  const cobDoc = c.rc ? estadoCobertura(coberturaComprasDoc(m, f.grupo), c.rc.desde, c.rc.hasta).estado : 'sin';
 
   // ---- Índice de secciones
   const secciones = [{ id: 'sec-indicadores', nombre: 'Indicadores' }, c.rc ? { id: 'sec-evolucion', nombre: 'Evolución' } : null,
@@ -117,7 +130,7 @@ export function render(raiz, ctx) {
     : c.pc.anterior ? `Sin comparación: no hay compras publicadas entre ${rangoTexto(c.pc.anterior)}.` : `Sin comparación: ${(c.motivoC || 'no hay período de comparación').toLowerCase()}.`;
   const vr = (a, b, o) => (hayComparacion ? variacion(a, b ?? null, o) : null);
   // Documentos sin detalle de líneas identificables en un período y no en el otro: se avisa y se da la variación sin ellos.
-  const compSin = hayComparacion ? comparabilidadSinDetalle(m, c.rc, c.pc.anterior, mc, ant) : null;
+  const compSin = hayComparacion ? comparabilidadSinDetalle(m, c.rc, c.pc.anterior, mc, ant, undefined, f.grupo) : null;
   const catSinDetalle = m.compras.items.find((x) => x.sinLineas)?.categoria;
   const nDocSin = new Set(sinDet.map((x) => x.docK)).size;
   const parcialDoc = cobDoc === 'parcial' ? ' El archivo por documento cubre solo parte del período.' : '';
@@ -133,7 +146,7 @@ export function render(raiz, ctx) {
   const seriesDe = (g) => Object.entries(ctx.config.series_compras || {}).filter(([s]) => grupoDeSerie(s, ctx.config) === g).map(([s]) => s);
   const grupoKpi = (g) => {
     const its = items.filter((x) => (x.grupo || 'sin_grupo') === g);
-    const v = mc.grupos[g]?.netas ?? 0;
+    const v = nd(mc.grupos[g]?.netas ?? 0);
     const Tg = textosGrupo(g);
     const series = seriesDe(g);
     return kpi({ titulo: `${Tg.netas} sin IVA`, valor: v, color: g === 'gastos' ? 'gastos' : g === 'compras' ? 'compras' : 'neutro',
@@ -149,18 +162,18 @@ export function render(raiz, ctx) {
     compSin ? avisoPlegable(compSin.resumen, compSin.explicacion) : null,
     !f.grupo && gruposPresentes.length ? h('div', { class: 'kpis kpis-grupos' }, gruposPresentes.map(grupoKpi)) : null,
     h('div', { class: 'kpis kpis-compras' },
-      kpiPrincipal({ titulo: `${T.netas} sin IVA`, valor: mc.netas, color: f.grupo === 'gastos' ? 'gastos' : 'compras', variacion: vr(mc.netas, ant?.netas),
+      kpiPrincipal({ titulo: `${T.netas} sin IVA`, valor: nd(mc.netas), color: f.grupo === 'gastos' ? 'gastos' : 'compras', variacion: vr(mc.netas, ant?.netas),
         ayuda: `${T.brutas} + ajustes (los ajustes vienen en negativo).`, alClic: detSi(items, () => det(T.netas, `${T.brutas} + ajustes (negativos)`, items, 'compras_netas')),
         desglose: [
-          { titulo: T.brutas, nota: 'Facturas y documentos soporte', valor: mc.brutas, variacion: vr(mc.brutas, ant?.brutas),
+          { titulo: T.brutas, nota: 'Facturas y documentos soporte', valor: nd(mc.brutas), variacion: vr(mc.brutas, ant?.brutas),
             alClic: detSi(brutasItems, () => det(T.brutas, 'Σ importe sin IVA de facturas y documentos soporte', brutasItems, 'compras_brutas')) },
-          { titulo: T.ajustes, nota: 'Devoluciones y notas (series de ajuste)', valor: mc.ajustes, variacion: vr(mc.ajustes, ant?.ajustes, { magnitud: true }), textoVar: textoAjustes,
+          { titulo: T.ajustes, nota: 'Devoluciones y notas (series de ajuste)', valor: nd(mc.ajustes), variacion: vr(mc.ajustes, ant?.ajustes, { magnitud: true }), textoVar: textoAjustes,
             alClic: detSi(ajustes, () => det(T.ajustes, 'Documentos de series de ajuste (valores negativos)', ajustes, 'ajustes_compras')) },
         ] }),
-      kpi({ titulo: 'Documentos de compra', valor: mc.documentos, tipo: 'numero', variacion: vr(mc.documentos, ant?.documentos),
+      kpi({ titulo: 'Documentos de compra', valor: nd(mc.documentos), tipo: 'numero', variacion: vr(mc.documentos, ant?.documentos),
         sub: docs.some(esParcial) ? `${docs.filter(esParcial).length.toLocaleString('es-CO')} con líneas fuera de los filtros` : null,
       alClic: detSi(docs, () => detDocs('Documentos de compra', 'Documentos con compras en la selección (clic en un documento para ver sus líneas)', docs, 'documentos')) }),
-      kpi({ titulo: 'Proveedores con compras', valor: mc.proveedores, tipo: 'numero', variacion: vr(mc.proveedores, ant?.proveedores),
+      kpi({ titulo: 'Proveedores con compras', valor: nd(mc.proveedores), tipo: 'numero', variacion: vr(mc.proveedores, ant?.proveedores),
         alClic: mc.proveedores ? () => irASeccion('sec-proveedores') : null })),
     notaSinDetalle));
 
@@ -168,7 +181,7 @@ export function render(raiz, ctx) {
   if (c.rc) {
     const meses = mesesDeRango(c.rc.desde, c.rc.hasta, f.mes);
     const cats = [...new Set(items.map((x) => x.categoria))].sort(ordenCat);
-    const total = serieMensual(items, meses, m.cobertura.compras);
+    const total = serieMensual(items, meses, ivC);
     const porGrupo = !f.grupo;
     const gruposItems = ORDEN_GRUPOS.filter((g) => items.some((x) => (x.grupo || 'sin_grupo') === g));
     const colorGrupo = (g) => (g === 'gastos' ? COLORES.gastos : g === 'compras' ? COLORES.compras : COLORES.neutro);
@@ -177,19 +190,19 @@ export function render(raiz, ctx) {
     const movil = esMovil();
     const series = porGrupo
       ? gruposItems.map((g) => {
-        const s = serieMensual(items.filter((x) => (x.grupo || 'sin_grupo') === g), meses, m.cobertura.compras);
+        const s = serieMensual(items.filter((x) => (x.grupo || 'sin_grupo') === g), meses, ivC);
         return { nombre: textosGrupo(g).netas, grupo: g, datos: s.map((x) => x.valor), color: colorGrupo(g), pila: 'a' };
       })
       : movil
         ? [{ nombre: T.netas, datos: total.map((x) => x.valor), color: f.grupo === 'gastos' ? COLORES.gastos : COLORES.compras }]
         : cats.map((cat, i) => {
-          const s = serieMensual(items.filter((x) => x.categoria === cat), meses, m.cobertura.compras);
+          const s = serieMensual(items.filter((x) => x.categoria === cat), meses, ivC);
           return { nombre: cat, categoria: cat, datos: s.map((x) => x.valor), color: colorCategoria(cat, i), pila: 'a' };
         });
     const apilado = porGrupo || !movil;
     const todas = consultarCompras(m, { ...f, anio: '', mes: '', desde: '', hasta: '' }).items;
     const mesesAnt = meses.map((ym) => restarAnio(`${ym}-01`).slice(0, 7));
-    const ant12 = serieMensual(todas, mesesAnt, m.cobertura.compras);
+    const ant12 = serieMensual(todas, mesesAnt, ivC);
     if (ant12.some((x) => x.valor !== null)) series.push({ nombre: 'Total mismo mes año anterior', anterior: true, datos: ant12.map((x) => x.valor), color: f.grupo === 'gastos' ? COLORES.gastosAnt : COLORES.comprasAnt, tipo: 'line' });
     // Clic en un segmento: ese grupo (o categoría) en ese mes. Clic en un punto de la línea: el mismo mes del año anterior.
     // Clic en otra zona de la columna: todo el mes.

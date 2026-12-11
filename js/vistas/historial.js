@@ -3,8 +3,18 @@ import { h, aviso } from '../util/dom.js';
 import { fecha, fechaHora, moneda, numero } from '../util/formato.js';
 import { tarjeta, opc, tabla, cargando, avisoCaja, abrirModal, confirmar } from '../ui/componentes.js';
 import { TIPOS_CARGA } from '../ingest/perfiles.js';
+import { alcanceCarga, PREFIJO_GRUPO } from '../modelo/datos.js';
 
 const ESTADOS = { borrador: 'Borrador', publicada: 'Publicada', revertida: 'Revertida' };
+// Cargas de compras de un solo grupo (archivo «solo gastos» o «solo compras de inventario»).
+const SOLO = { gastos: 'solo gastos', compras: 'solo compras de inventario' };
+const tipoCarga = (c) => `${TIPOS_CARGA[c.tipo] || c.tipo}${SOLO[alcanceCarga(c)] ? ` (${SOLO[alcanceCarga(c)]})` : ''}`;
+const textoAmbito = (c) => {
+  const amb = c.ambitos || [];
+  const solo = SOLO[alcanceCarga(c)];
+  if (solo) return `${solo[0].toUpperCase()}${solo.slice(1)}: series ${amb.filter((a) => !a.startsWith(PREFIJO_GRUPO)).map((a) => (a === 'ALB' ? 'entradas sin factura' : a)).join(', ')}`;
+  return amb.includes('*') ? 'Todo el tipo de carga' : amb.map((a) => a.replace('|', ' ****')).join(', ');
+};
 
 export async function render(raiz, ctx) {
   raiz.appendChild(h('div', { class: 'vista-cab' }, h('h1', null, 'Historial de cargas'),
@@ -17,7 +27,7 @@ export async function render(raiz, ctx) {
 
   const columnas = [
     { id: 'creado_en', titulo: 'Cargado', valor: (c) => c.creado_en, formato: (v) => fechaHora(v) },
-    { id: 'tipo', titulo: 'Tipo', valor: (c) => TIPOS_CARGA[c.tipo] || c.tipo },
+    { id: 'tipo', titulo: 'Tipo', valor: tipoCarga },
     { id: 'archivo', titulo: 'Archivo' },
     { id: 'periodo', titulo: 'Período', valor: (c) => (c.periodo_desde ? `${fecha(c.periodo_desde)} – ${fecha(c.periodo_hasta)}` : '') },
     { id: 'modo', titulo: 'Modo', valor: (c) => (c.modo === 'sustituir' ? 'Sustituir' : 'Agregar') },
@@ -39,9 +49,9 @@ export async function render(raiz, ctx) {
 function detalle(c, ctx) {
   const r = c.resumen || {};
   const pares = [
-    ['Tipo', TIPOS_CARGA[c.tipo]], ['Archivo', c.archivo], ['Hoja', c.hoja], ['Huella del archivo (SHA-256)', c.hash_archivo ? `${c.hash_archivo.slice(0, 16)}…` : null],
+    ['Tipo', tipoCarga(c)], ['Archivo', c.archivo], ['Hoja', c.hoja], ['Huella del archivo (SHA-256)', c.hash_archivo ? `${c.hash_archivo.slice(0, 16)}…` : null],
     ['Período declarado', c.periodo_desde ? `${fecha(c.periodo_desde)} – ${fecha(c.periodo_hasta)}` : null], ['Modo', c.modo === 'sustituir' ? 'Sustituir el período' : 'Agregar'],
-    ['Ámbito', (c.ambitos || []).includes('*') ? 'Todo el tipo de carga' : (c.ambitos || []).map((a) => a.replace('|', ' ****')).join(', ')],
+    ['Ámbito', textoAmbito(c)],
     ['Estado', ESTADOS[c.estado]], ['Registros en la carga', numero(c.registros)],
     ['Suma de valores', typeof r.suma === 'number' ? moneda(r.suma) : null],
     ['Fila de totales del archivo', typeof r.total_control === 'number' ? `${moneda(r.total_control)} (diferencia ${moneda(r.diferencia_control)})` : null],
