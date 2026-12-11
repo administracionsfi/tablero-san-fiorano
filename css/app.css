@@ -98,6 +98,7 @@ button { font: inherit; }
 .cab-sub { color: var(--gris-7); font-size: .78rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .cab-usuario { display: flex; align-items: center; gap: .5rem; flex-wrap: wrap; justify-content: flex-end; }
 .cab-nombre { font-weight: 500; font-size: .86rem; }
+.cab-nombre strong { font-weight: 600; }
 .cab-usuario .campo { width: auto; }
 .insignia { display: inline-block; padding: .12rem .55rem; border-radius: 999px; font-size: .72rem; font-weight: 600; background: var(--gris-2); color: var(--gris-9); white-space: nowrap; }
 .insignia-gestion { background: var(--rojo); color: #fff; }

@@ -6,7 +6,7 @@ import { FILTROS_VACIOS, APLICA, rangoFiltro, rangoEfectivo } from './modelo/con
 import { revisarCalidad } from './modelo/calidad.js';
 import { h, limpiar, aviso, guardarPreferencia, leerPreferencia } from './util/dom.js';
 import { fecha, fechaHora, mesCorto, MESES, moneda, numero } from './util/formato.js';
-import { abrirModal, tabla, selector, selectorBuscable, cargando, avisoCaja, formatear } from './ui/componentes.js';
+import { abrirModal, tabla, selector, selectorBuscable, cargando, avisoCaja, formatear, esMovil } from './ui/componentes.js';
 import { destruirGraficos } from './ui/graficos.js';
 import { descargarExcel } from './exportar.js';
 import { TIPOS_CARGA } from './ingest/perfiles.js';
@@ -126,7 +126,14 @@ async function entrar(sesion) {
     return pantallaMensaje('Usuario sin permisos', 'Su usuario no tiene un rol asignado en el tablero. Solicite a la persona responsable que le asigne el rol de Consulta o de Gestión.', true);
   }
   app.sesion = sesion;
-  await cargarDatos('Cargando la información publicada…');
+  const s = textoSaludo();
+  await cargarDatos(s ? `${s}. Cargando la información publicada…` : 'Cargando la información publicada…');
+}
+
+// Saludo que definió Gestión para la persona (perfiles.saludo), seguido de su nombre. Sin saludo, no se muestra.
+function textoSaludo() {
+  const u = app.sesion?.usuario;
+  return u?.saludo ? `${u.saludo}, ${u.nombre}` : '';
 }
 
 async function cargarDatos(mensaje) {
@@ -238,7 +245,7 @@ function montarEstructura() {
     h('div', { class: 'cab-titulo' }, h('span', { class: 'cab-empresa' }, h('span', { class: 'cab-empresa-pre' }, 'Industrias '), 'San Fiorano'), h('span', { class: 'cab-sub' }, 'Tablero ejecutivo · ventas, compras, bancos e inventario')),
     h('div', { class: 'cab-usuario' },
       // Con el selector de simulación (solo prueba local), la insignia repite el rol: en celular se oculta.
-      h('span', { class: 'cab-nombre' }, app.sesion.usuario.nombre), h('span', { class: `insignia insignia-${app.sesion.rol}${app.almacen.modo === 'local' ? ' insignia-con-simulador' : ''}` }, rolTxt),
+      h('span', { class: 'cab-nombre' }, app.sesion.usuario.saludo ? [`${app.sesion.usuario.saludo}, `, h('strong', null, app.sesion.usuario.nombre)] : app.sesion.usuario.nombre), h('span', { class: `insignia insignia-${app.sesion.rol}${app.almacen.modo === 'local' ? ' insignia-con-simulador' : ''}` }, rolTxt),
       app.almacen.modo === 'local' ? h('select', { class: 'campo campo-peq', 'aria-label': 'Simular rol (solo prueba local)', onchange: (e) => { app.almacen.cambiarRolLocal(e.target.value); location.reload(); } },
         h('option', { value: 'gestion', selected: ctx.esGestion }, 'Simular: Gestión'), h('option', { value: 'consulta', selected: !ctx.esGestion }, 'Simular: Consulta')) : null,
       app.almacen.modo !== 'local' ? h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: async () => { await app.almacen.cerrarSesion(); location.hash = ''; location.reload(); } }, 'Salir') : null));
@@ -255,6 +262,9 @@ function montarEstructura() {
   const fijarAltoCab = () => document.documentElement.style.setProperty('--alto-cab', `${cab.offsetHeight}px`);
   fijarAltoCab();
   if ('ResizeObserver' in window) new ResizeObserver(fijarAltoCab).observe(cab);
+  // En celular el nombre no cabe en la cabecera: el saludo se muestra como aviso al entrar.
+  const saludo = textoSaludo();
+  if (saludo && esMovil()) aviso(saludo, 'ok', 6000);
   window.addEventListener('hashchange', enrutar);
 }
 

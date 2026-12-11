@@ -67,9 +67,9 @@ export function crearAlmacenSupabase(cfg) {
   const bucket = cfg.bucketOriginales || 'originales';
 
   async function perfilDe(user) {
-    const { data, error } = await cli.from('perfiles').select('nombre, rol').eq('user_id', user.id).maybeSingle();
+    const { data, error } = await cli.from('perfiles').select('nombre, rol, saludo').eq('user_id', user.id).maybeSingle();
     if (error) throw traducir(error);
-    return { usuario: { id: user.id, email: user.email, nombre: data?.nombre || user.email }, rol: data?.rol || null };
+    return { usuario: { id: user.id, email: user.email, nombre: data?.nombre || user.email, saludo: data?.saludo || '' }, rol: data?.rol || null };
   }
 
   // Lee los registros vigentes por tramos del identificador (uuid), en paralelo y sin saltos (OFFSET):
