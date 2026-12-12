@@ -6,8 +6,9 @@ import { FILTROS_VACIOS, APLICA, rangoFiltro, rangoEfectivo, coberturaCompras, t
 import { revisarCalidad } from './modelo/calidad.js';
 import { h, limpiar, aviso, guardarPreferencia, leerPreferencia } from './util/dom.js';
 import { fecha, fechaHora, mesCorto, MESES, moneda, numero } from './util/formato.js';
-import { abrirModal, tabla, selector, selectorBuscable, cargando, avisoCaja, formatear, esMovil } from './ui/componentes.js';
+import { abrirModal, tabla, selector, selectorBuscable, cargando, avisoCaja, formatear, esMovil, tomarFicha } from './ui/componentes.js';
 import { destruirGraficos } from './ui/graficos.js';
+import { icono } from './ui/iconos.js';
 import { descargarExcel } from './exportar.js';
 import { TIPOS_CARGA } from './ingest/perfiles.js';
 import { TIPO_DOC } from './vistas/comunes.js';
@@ -25,25 +26,44 @@ import * as vCargar from './vistas/cargar.js';
 import * as vHistorial from './vistas/historial.js';
 import * as vConfig from './vistas/configuracion.js';
 
+// icono: nombre del ícono SVG (ui/iconos.js). dimension: filtro que va en la fila principal de la barra, junto al
+// período (el resto queda en «Más filtros»). filtros: false = sección de gestión sin barra de filtros.
 const VISTAS = [
-  { id: 'resumen', nombre: 'Resumen', icono: '◎', mod: vResumen, movil: true },
-  { id: 'ventas', nombre: 'Ventas', icono: '↗', mod: vVentas, movil: true },
+  { id: 'resumen', nombre: 'Resumen', icono: 'resumen', mod: vResumen, movil: true, dimension: 'cliente' },
+  { id: 'ventas', nombre: 'Ventas', icono: 'ventas', mod: vVentas, movil: true, dimension: 'cliente' },
   // Compras y gastos en secciones separadas (pedido de la usuaria, 11/12/2026): la misma vista, con el grupo fijo según
   // Configuración → Series de documentos de compra. En estas dos secciones el filtro «Compras o gastos» no se usa.
-  { id: 'compras', nombre: 'Compras', icono: '↘', mod: vCompras, movil: true, grupo: 'compras' },
-  { id: 'gastos', nombre: 'Gastos', icono: '⊖', mod: vCompras, movil: true, grupo: 'gastos' },
-  { id: 'lineas', nombre: 'Líneas y productos', icono: '▦', mod: vLineas },
-  { id: 'bancos', nombre: 'Bancos', icono: '⌂', mod: vBancos, movil: true },
-  { id: 'inventario', nombre: 'Inventario', icono: '▤', mod: vInventario },
-  { id: 'tiempo', nombre: 'Línea de tiempo', icono: '◷', mod: vTiempo },
-  { id: 'comparar', nombre: 'Comparaciones', icono: '⇄', mod: vComparar },
-  { id: 'calidad', nombre: 'Calidad y alertas', icono: '⚑', mod: vCalidad },
-  { id: 'cargar', nombre: 'Cargar datos', icono: '⇪', mod: vCargar, gestion: true },
-  { id: 'historial', nombre: 'Historial de cargas', icono: '☰', mod: vHistorial, gestion: true },
-  { id: 'configuracion', nombre: 'Configuración', icono: '⚙', mod: vConfig, gestion: true },
+  { id: 'compras', nombre: 'Compras', icono: 'compras', mod: vCompras, movil: true, grupo: 'compras', dimension: 'proveedor' },
+  { id: 'gastos', nombre: 'Gastos', icono: 'gastos', mod: vCompras, movil: true, grupo: 'gastos', dimension: 'proveedor' },
+  { id: 'lineas', nombre: 'Líneas y productos', icono: 'lineas', mod: vLineas, dimension: 'cliente' },
+  { id: 'bancos', nombre: 'Bancos', icono: 'bancos', mod: vBancos, movil: true, dimension: 'cuenta' },
+  { id: 'inventario', nombre: 'Inventario', icono: 'inventario', mod: vInventario, dimension: 'linea' },
+  { id: 'tiempo', nombre: 'Línea de tiempo', icono: 'tiempo', mod: vTiempo, dimension: 'cliente' },
+  { id: 'comparar', nombre: 'Comparaciones', icono: 'comparar', mod: vComparar, dimension: 'cliente' },
+  { id: 'calidad', nombre: 'Calidad y alertas', icono: 'calidad', mod: vCalidad, dimension: 'cliente' },
+  { id: 'cargar', nombre: 'Cargar datos', icono: 'cargar', mod: vCargar, gestion: true, filtros: false },
+  { id: 'historial', nombre: 'Historial de cargas', icono: 'historial', mod: vHistorial, gestion: true, filtros: false },
+  { id: 'configuracion', nombre: 'Configuración', icono: 'configuracion', mod: vConfig, gestion: true, filtros: false },
 ];
 
-const CLAVE_MENU = 'sf_menu_contraido'; // localStorage: '1' = menú lateral solo con íconos
+// Fechas de los controles «Desde» y «Hasta»: solo se aplican si el año es plausible (evita períodos accidentales como
+// 01/01/0020, que el navegador entrega mientras se escribe el año dígito a dígito). Los datos originales no cambian.
+const ANIO_MIN = 2000;
+const ANIO_MAX = 2100;
+const fechaValida = (v) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v || '')) return false;
+  const y = +v.slice(0, 4);
+  const d = new Date(`${v}T00:00:00Z`);
+  return y >= ANIO_MIN && y <= ANIO_MAX && !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v;
+};
+// Filtros guardados en el navegador: las fechas fuera de rango o invertidas se descartan.
+function normalizarFechasFiltro(f) {
+  const r = { ...f };
+  if (r.desde && !fechaValida(r.desde)) r.desde = '';
+  if (r.hasta && !fechaValida(r.hasta)) r.hasta = '';
+  if (r.desde && r.hasta && r.desde > r.hasta) r.hasta = '';
+  return r;
+}
 
 const ETIQUETAS_FILTRO = { cliente: 'Cliente', proveedor: 'Proveedor', vendedor: 'Vendedor', linea: 'Línea', producto: 'Producto', grupo: 'Compras o gastos', categoria: 'Categoría de compra', banco: 'Banco', cuenta: 'Cuenta' };
 const NOMBRE_MODULO = { ventas: 'ventas', compras: 'compras', bancos: 'bancos', inventario: 'inventario' };
@@ -96,9 +116,9 @@ export const ctx = {
   detalle: abrirDetalle,
   registro: abrirRegistro,
   info: infoExportacion,
-  descargar({ nombre, hojas, extra = [] }) {
+  descargar({ nombre, hojas, extra = [], filtros = null }) {
     try {
-      const archivo = descargarExcel({ nombre, info: infoExportacion(extra), hojas });
+      const archivo = descargarExcel({ nombre, info: infoExportacion(extra, filtros), hojas });
       aviso(`Descarga generada: ${archivo}`, 'ok');
     } catch (e) { aviso(`No se pudo generar el Excel: ${e.message}`, 'error'); }
   },
@@ -160,7 +180,7 @@ async function cargarDatos(mensaje) {
     return pantallaMensaje('No se pudo cargar la información', `${e.message} La información publicada no se ha modificado.`, true);
   }
   const guardados = leerPreferencia('filtros', null);
-  app.filtros = { ...FILTROS_VACIOS, ...(guardados || {}) };
+  app.filtros = normalizarFechasFiltro({ ...FILTROS_VACIOS, ...(guardados || {}) });
   if (!guardados) app.filtros.anio = predeterminadoAnio();
   if (app.filtros.anio && !app.modelo.anios.includes(app.filtros.anio)) app.filtros.anio = predeterminadoAnio();
   if (!previo) montarEstructura();
@@ -239,38 +259,22 @@ function pantallaNuevaClave() {
 function montarEstructura() {
   limpiar(app.raiz);
   const vistas = VISTAS.filter((v) => !v.gestion || ctx.esGestion);
+  // Menú negro de solo íconos (diseño «Claro y compacto»). El nombre de cada sección va en su etiqueta accesible y en
+  // un rótulo flotante que aparece al pasar el cursor o al recibir el foco con el teclado.
   const nav = h('nav', { class: 'nav-lateral', id: 'nav-lateral', 'aria-label': 'Secciones' }, h('ul', null, vistas.map((v) => h('li', null,
-    h('a', { href: `#/${v.id}`, class: 'nav-enlace', dataset: { vista: v.id } }, h('span', { class: 'nav-icono', 'aria-hidden': 'true' }, v.icono), h('span', { class: 'nav-texto' }, v.nombre))))));
+    h('a', { href: `#/${v.id}`, class: 'nav-enlace', dataset: { vista: v.id, rotulo: v.nombre }, 'aria-label': v.nombre }, icono(v.icono, { clase: 'nav-icono' }))))));
+  montarRotulosMenu(nav);
   const masItems = vistas.filter((v) => !v.movil);
   const navMovil = h('nav', { class: 'nav-movil', 'aria-label': 'Secciones principales' },
-    vistas.filter((v) => v.movil).map((v) => h('a', { href: `#/${v.id}`, class: 'nav-movil-enlace', dataset: { vista: v.id }, 'aria-label': v.nombre }, h('span', { 'aria-hidden': 'true', class: 'nav-icono' }, v.icono), h('span', { 'aria-hidden': 'true' }, v.nombreMovil || v.nombre))),
-    h('button', { type: 'button', class: 'nav-movil-enlace', onclick: () => {
+    vistas.filter((v) => v.movil).map((v) => h('a', { href: `#/${v.id}`, class: 'nav-movil-enlace', dataset: { vista: v.id }, 'aria-label': v.nombre, title: v.nombre }, icono(v.icono, { clase: 'nav-icono' }))),
+    h('button', { type: 'button', class: 'nav-movil-enlace', 'aria-label': 'Más secciones', title: 'Más secciones', dataset: { mas: '1' }, onclick: () => {
       const cerrar = abrirModal({ titulo: 'Más secciones', ancho: 'peq', contenido: h('ul', { class: 'lista-mas' }, masItems.map((v) => h('li', null,
-        h('a', { href: `#/${v.id}`, class: 'nav-enlace', onclick: () => cerrar() }, h('span', { class: 'nav-icono', 'aria-hidden': 'true' }, v.icono), v.nombre)))) });
-    } }, h('span', { 'aria-hidden': 'true', class: 'nav-icono' }, '⋯'), h('span', null, 'Más')));
+        h('a', { href: `#/${v.id}`, class: 'nav-enlace', onclick: () => cerrar() }, icono(v.icono, { clase: 'nav-icono' }), v.nombre)))) });
+    } }, icono('mas', { clase: 'nav-icono' })));
 
-  // Menú lateral encogible (computador), como en Gmail: el botón de tres rayas lo deja solo con íconos y amplía el
-  // espacio del contenido; la preferencia se recuerda en este navegador. En celular se usa la barra inferior.
   const cuerpo = h('div', { class: 'cuerpo' });
-  const btnMenu = h('button', { type: 'button', class: 'btn-menu', 'aria-controls': 'nav-lateral' },
-    [1, 2, 3].map(() => h('span', { class: 'btn-menu-raya', 'aria-hidden': 'true' })));
-  const aplicarMenu = (contraido) => {
-    cuerpo.classList.toggle('menu-contraido', contraido);
-    const texto = contraido ? 'Ampliar el menú lateral' : 'Contraer el menú lateral';
-    btnMenu.setAttribute('aria-expanded', String(!contraido));
-    btnMenu.setAttribute('aria-label', texto);
-    btnMenu.title = texto;
-  };
-  btnMenu.addEventListener('click', () => {
-    const contraido = !cuerpo.classList.contains('menu-contraido');
-    aplicarMenu(contraido);
-    try { localStorage.setItem(CLAVE_MENU, contraido ? '1' : '0'); } catch { /* sin almacenamiento: solo esta sesión */ }
-  });
-  aplicarMenu((() => { try { return localStorage.getItem(CLAVE_MENU) === '1'; } catch { return false; } })());
-
   const rolTxt = ctx.esGestion ? 'Gestión' : 'Consulta';
   const cab = h('header', { class: 'cabecera' },
-    btnMenu,
     h('a', { href: '#/resumen', class: 'cab-marca', 'aria-label': 'Ir al resumen' }, h('img', { src: 'assets/logo.png', alt: 'SEN ÍNTIMO', class: 'logo-cab' })),
     // En celular se muestra «San Fiorano» para que la cabecera quede en una línea.
     h('div', { class: 'cab-titulo' }, h('span', { class: 'cab-empresa' }, h('span', { class: 'cab-empresa-pre' }, 'Industrias '), 'San Fiorano'), h('span', { class: 'cab-sub' }, 'Tablero ejecutivo · ventas, compras, bancos e inventario')),
@@ -281,9 +285,10 @@ function montarEstructura() {
         h('option', { value: 'gestion', selected: ctx.esGestion }, 'Simular: Gestión'), h('option', { value: 'consulta', selected: !ctx.esGestion }, 'Simular: Consulta')) : null,
       app.almacen.modo !== 'local' ? h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: async () => { await app.almacen.cerrarSesion(); location.hash = ''; location.reload(); } }, 'Salir') : null));
 
-  app.barra = h('div', { class: 'barra-contexto' });
+  // La barra de filtros se ubica dentro de cada sección, debajo de su resumen compacto (ver ubicarBarra).
+  app.barra = h('section', { class: 'barra-contexto', 'aria-label': 'Filtros del detalle' });
   app.contenido = h('main', { class: 'contenido', id: 'contenido', tabindex: '-1' });
-  cuerpo.append(nav, h('div', { class: 'columna' }, app.barra, app.contenido));
+  cuerpo.append(nav, h('div', { class: 'columna' }, app.contenido));
   // append() convierte null en el texto «null»: sin franja de modo (servidor) no se agrega nada.
   app.raiz.append(...[
     app.almacen.etiquetaModo ? h('div', { class: 'banda-modo', role: 'note', title: app.almacen.etiquetaModo }, app.almacen.etiquetaModo) : null,
@@ -307,6 +312,8 @@ function enrutar() {
   document.querySelectorAll('[data-vista]').forEach((a) => {
     if (a.dataset.vista === v.id) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
+  // Celular: las secciones que no están en la barra inferior se abren desde «Más», que queda marcado.
+  document.querySelector('.nav-movil [data-mas]')?.classList.toggle('activo', !v.movil);
   document.title = `${v.nombre} · Tablero San Fiorano`;
   pintarBarra();
   pintarVista();
@@ -328,10 +335,48 @@ function pintarVista() {
     console.error(e);
     app.contenido.appendChild(avisoCaja(`Error al mostrar la sección: ${e.message}`, 'error'));
   }
+  ubicarBarra(v);
   if (app.seccion) {
     const s = app.seccion; app.seccion = null;
     requestAnimationFrame(() => document.getElementById(`sec-${s}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
   }
+}
+
+// Orden de cada sección: resumen compacto, barra de filtros y detalle. La barra va después del bloque marcado
+// .zona-resumen (o de las tarjetas de indicadores); si la sección no tiene tarjetas, después de su encabezado.
+// Las secciones de gestión (carga, historial, configuración) no llevan barra de filtros.
+function ubicarBarra(v) {
+  const b = app.barra;
+  if (v.filtros === false) { b.remove(); return; }
+  const c = app.contenido;
+  if (c.contains(b)) return;
+  const hijos = [...c.children];
+  const ancla = hijos.find((el) => el.classList.contains('zona-resumen'))
+    || hijos.find((el) => el.classList.contains('kpis') || el.classList.contains('bloque-kpis'))
+    || hijos.find((el) => el.classList.contains('vista-cab'));
+  if (ancla) ancla.after(b); else c.prepend(b);
+}
+
+// Menú de íconos: rótulo flotante con el nombre de la sección (cursor y foco de teclado; Esc lo oculta). Se ubica
+// fuera del menú para que no lo recorte su desplazamiento vertical. Los lectores de pantalla usan el aria-label.
+function montarRotulosMenu(nav) {
+  const tip = h('div', { class: 'menu-rotulo', 'aria-hidden': 'true', hidden: true });
+  document.body.appendChild(tip);
+  const mostrar = (a) => {
+    const r = a.getBoundingClientRect();
+    tip.textContent = a.dataset.rotulo;
+    tip.hidden = false;
+    tip.style.top = `${Math.round(r.top + r.height / 2 - tip.offsetHeight / 2)}px`;
+    tip.style.left = `${Math.round(r.right + 10)}px`;
+  };
+  const ocultar = () => { tip.hidden = true; };
+  nav.addEventListener('mouseover', (e) => { const a = e.target.closest('.nav-enlace'); if (a) mostrar(a); });
+  nav.addEventListener('mouseout', (e) => { if (!nav.contains(e.relatedTarget)) ocultar(); });
+  nav.addEventListener('focusin', (e) => { const a = e.target.closest('.nav-enlace'); if (a && a.matches(':focus-visible')) mostrar(a); });
+  nav.addEventListener('focusout', ocultar);
+  nav.addEventListener('click', ocultar);
+  nav.addEventListener('scroll', ocultar, { passive: true });
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') ocultar(); });
 }
 
 // ---------------------------------------------------------------- Barra de contexto y filtros
@@ -351,8 +396,9 @@ function nombreFiltro(clave, valor) {
 }
 
 // En las descargas: los filtros con los que se calculó la sección (en Compras o Gastos, con su grupo).
-function textoFiltros() {
-  const f = filtrosEfectivos();
+// fx: filtros propios de una cifra (p. ej. las tarjetas del resumen anual, que solo usan el año).
+function textoFiltros(fx = null) {
+  const f = fx || filtrosEfectivos();
   const out = [];
   for (const k of Object.keys(ETIQUETAS_FILTRO)) if (f[k]) out.push(`${ETIQUETAS_FILTRO[k]}: ${nombreFiltro(k, f[k])} (aplica a ${modulosDe(k)})`);
   return out;
@@ -371,12 +417,17 @@ function pintarBarra() {
   const L = m.listas;
   const set = (k) => (v) => ctx.setFiltros({ [k]: v });
   const usaFiltro = (k) => !!f[k] && !(k === 'grupo' && grupoFijo);
-  // El cliente va en la fila principal; «Más filtros» cuenta solo los que están dentro del panel.
-  const avanzados = ['proveedor', 'vendedor', 'linea', 'producto', 'grupo', 'categoria', 'banco', 'cuenta'].filter(usaFiltro).length;
+  const vistaActual = VISTAS.find((v) => v.id === app.vista);
+  // Dimensión de la fila principal según la sección (cliente, proveedor, línea o cuenta); las demás van en «Más filtros».
+  const dim = vistaActual?.dimension || 'cliente';
+  const CLAVES_DIM = ['cliente', 'proveedor', 'vendedor', 'linea', 'producto', 'grupo', 'categoria', 'banco', 'cuenta'];
+  const clavesPanel = CLAVES_DIM.filter((k) => k !== dim && !(k === 'grupo' && grupoFijo));
+  // «Más filtros» cuenta solo los que están dentro del panel.
+  const avanzados = clavesPanel.filter(usaFiltro).length;
   const abierto = leerPreferencia('filtros_abiertos', false);
 
   const sinDetalle = !m.ventas.tieneDetalle;
-  const nombreVista = VISTAS.find((v) => v.id === app.vista)?.nombre || '';
+  const nombreVista = vistaActual?.nombre || '';
   // Los filtros sin relación con la sección actual se atenúan y se rotulan; siguen editables porque se conservan
   // al cambiar de sección.
   const marcar = (k, el) => {
@@ -385,29 +436,56 @@ function pintarBarra() {
     el.appendChild(h('small', { class: 'campo-no-aplica-nota' }, `No aplica en ${nombreVista}`));
     return el;
   };
-  const campoCliente = selectorBuscable({ etiqueta: 'Cliente', opciones: L.clientes, valor: f.cliente, alCambiar: set('cliente'), placeholder: 'Todos los clientes' });
-  campoCliente.classList.add('campo-cliente');
+  const CAMPOS = {
+    cliente: () => selectorBuscable({ etiqueta: 'Cliente', opciones: L.clientes, valor: f.cliente, alCambiar: set('cliente'), placeholder: 'Todos los clientes' }),
+    proveedor: () => selectorBuscable({ etiqueta: 'Proveedor', opciones: L.proveedores, valor: f.proveedor, alCambiar: set('proveedor'), placeholder: 'Todos los proveedores' }),
+    vendedor: () => selector({ etiqueta: `Vendedor${sinDetalle ? ' (sin datos)' : ''}`, opciones: L.vendedores, valor: f.vendedor, alCambiar: set('vendedor') }),
+    linea: () => selector({ etiqueta: 'Línea', opciones: L.lineas, valor: f.linea, alCambiar: set('linea') }),
+    producto: () => selectorBuscable({ etiqueta: 'Producto / referencia', opciones: L.productos, valor: f.producto, alCambiar: set('producto') }),
+    grupo: () => selector({ etiqueta: 'Compras o gastos', opciones: L.grupos, valor: f.grupo, alCambiar: set('grupo') }),
+    categoria: () => selector({ etiqueta: 'Categoría de compra', opciones: L.categorias, valor: f.categoria, alCambiar: set('categoria') }),
+    banco: () => selector({ etiqueta: `Banco${L.bancos.length ? '' : ' (sin datos)'}`, opciones: L.bancos, valor: f.banco, alCambiar: set('banco') }),
+    cuenta: () => selector({ etiqueta: `Cuenta${L.cuentas.length ? '' : ' (sin datos)'}`, opciones: L.cuentas, valor: f.cuenta, alCambiar: set('cuenta') }),
+  };
+  const campoDim = marcar(dim, CAMPOS[dim]());
+  campoDim.classList.add('campo-dimension');
+
+  // Desde / Hasta: mientras se escribe el año, el navegador entrega fechas como 0020-01-01; solo se aplica una fecha
+  // completa entre 2000 y 2100 y posterior (o anterior) a la otra. Al salir del campo con una fecha no válida, se
+  // restituye la vigente y se explica.
+  const campoFecha = (k, etiqueta) => {
+    const input = h('input', { type: 'date', class: 'campo', value: f[k], min: `${ANIO_MIN}-01-01`, max: `${ANIO_MAX}-12-31` });
+    const otro = () => (k === 'desde' ? f.hasta : f.desde);
+    const enOrden = (v) => !otro() || (k === 'desde' ? v <= otro() : v >= otro());
+    input.addEventListener('change', () => {
+      const v = input.value;
+      if (v === f[k]) return;
+      if (!v) { set(k)(''); return; }
+      if (fechaValida(v) && enOrden(v)) set(k)(v);
+    });
+    input.addEventListener('blur', () => {
+      const v = input.value;
+      if (!input.isConnected || v === f[k] || !v) return;
+      if (!fechaValida(v)) aviso(`La fecha «${etiqueta}» no es válida: use un año entre ${ANIO_MIN} y ${ANIO_MAX}. Se conserva la anterior.`, 'error', 7000);
+      else if (!enOrden(v)) aviso('«Desde» debe ser anterior o igual a «Hasta». Se conserva la fecha anterior.', 'error', 7000);
+      else return;
+      input.value = f[k];
+    });
+    return h('label', { class: 'campo-grupo campo-fecha' }, h('span', { class: 'campo-etiqueta' }, etiqueta), input);
+  };
 
   const periodo = h('div', { class: 'filtros-periodo' },
     selector({ etiqueta: 'Año', opciones: m.anios.map((a) => ({ id: a, nombre: a })), valor: f.anio, alCambiar: set('anio') }),
     selector({ etiqueta: 'Mes', opciones: MESES.map((n, i) => ({ id: String(i + 1).padStart(2, '0'), nombre: n[0].toUpperCase() + n.slice(1) })), valor: f.mes, alCambiar: set('mes') }),
-    h('label', { class: 'campo-grupo' }, h('span', { class: 'campo-etiqueta' }, 'Desde'), h('input', { type: 'date', class: 'campo', value: f.desde, onchange: (e) => set('desde')(e.target.value) })),
-    h('label', { class: 'campo-grupo' }, h('span', { class: 'campo-etiqueta' }, 'Hasta'), h('input', { type: 'date', class: 'campo', value: f.hasta, onchange: (e) => set('hasta')(e.target.value) })),
-    marcar('cliente', campoCliente),
+    campoFecha('desde', 'Desde'),
+    campoFecha('hasta', 'Hasta'),
+    campoDim,
     h('div', { class: 'filtros-botones' },
-      h('button', { type: 'button', class: 'btn btn-sec', 'aria-expanded': String(abierto), onclick: () => { guardarPreferencia('filtros_abiertos', !abierto); pintarBarra(); } },
+      h('button', { type: 'button', class: 'btn btn-sec btn-peq', 'aria-expanded': String(abierto), onclick: () => { guardarPreferencia('filtros_abiertos', !abierto); pintarBarra(); } },
         `Más filtros${avanzados ? ` (${avanzados})` : ''}`),
-      h('button', { type: 'button', class: 'btn btn-pri-borde', onclick: () => ctx.setFiltros({ ...FILTROS_VACIOS, anio: predeterminadoAnio() }) }, 'Restablecer filtros')));
+      h('button', { type: 'button', class: 'btn btn-pri-borde btn-peq', 'aria-label': 'Restablecer filtros', onclick: () => ctx.setFiltros({ ...FILTROS_VACIOS, anio: predeterminadoAnio() }) }, 'Restablecer')));
 
-  const panel = abierto ? h('div', { class: 'filtros-avanzados' },
-    marcar('proveedor', selectorBuscable({ etiqueta: 'Proveedor', opciones: L.proveedores, valor: f.proveedor, alCambiar: set('proveedor') })),
-    marcar('vendedor', selector({ etiqueta: `Vendedor${sinDetalle ? ' (sin datos)' : ''}`, opciones: L.vendedores, valor: f.vendedor, alCambiar: set('vendedor') })),
-    marcar('linea', selector({ etiqueta: 'Línea', opciones: L.lineas, valor: f.linea, alCambiar: set('linea') })),
-    marcar('producto', selectorBuscable({ etiqueta: 'Producto / referencia', opciones: L.productos, valor: f.producto, alCambiar: set('producto') })),
-    grupoFijo ? null : marcar('grupo', selector({ etiqueta: 'Compras o gastos', opciones: L.grupos, valor: f.grupo, alCambiar: set('grupo') })),
-    marcar('categoria', selector({ etiqueta: 'Categoría de compra', opciones: L.categorias, valor: f.categoria, alCambiar: set('categoria') })),
-    marcar('banco', selector({ etiqueta: `Banco${L.bancos.length ? '' : ' (sin datos)'}`, opciones: L.bancos, valor: f.banco, alCambiar: set('banco') })),
-    marcar('cuenta', selector({ etiqueta: `Cuenta${L.cuentas.length ? '' : ' (sin datos)'}`, opciones: L.cuentas, valor: f.cuenta, alCambiar: set('cuenta') }))) : null;
+  const panel = abierto ? h('div', { class: 'filtros-avanzados' }, clavesPanel.map((k) => marcar(k, CAMPOS[k]()))) : null;
 
   const chips = [];
   if (f.anio || f.mes || f.desde || f.hasta) chips.push(h('span', { class: 'chip chip-periodo' }, `Período: ${textoPeriodo(f)}`));
@@ -430,38 +508,42 @@ function pintarBarra() {
   const textoCorte = `ventas ${fc(m.fechaCorte.ventas)} · ${corteC} · bancos ${fc(m.fechaCorte.bancos, 'sin extractos')}${m.fechaCorte.inventario ? ` · inventario ${fecha(m.fechaCorte.inventario)}` : ''}`;
   const textoActualizacion = m.ultimaActualizacion ? fechaHora(m.ultimaActualizacion) : 'sin publicaciones';
   const etiquetaC = fe.grupo ? textosGrupo(fe.grupo).nombre : gruposDistintos ? 'compras y gastos (período común)' : 'compras';
-  const meta = h('div', { id: 'meta-contexto', class: `meta-contexto${metaMovilAbierta ? ' meta-abierta' : ''}` },
+  // Fecha de corte y última actualización en una sola línea; el período consultado y la cobertura se despliegan con el
+  // botón (los meses incompletos también se señalan en cada gráfico y comparación).
+  const meta = h('div', { id: 'meta-contexto', class: 'meta-contexto', hidden: !metaMovilAbierta },
     h('span', null, h('strong', null, 'Período consultado: '), `ventas ${rv ? `${fecha(rv.desde)} – ${fecha(rv.hasta)}` : 'sin datos'} · ${etiquetaC} ${rc ? `${fecha(rc.desde)} – ${fecha(rc.hasta)}` : 'sin datos'}`),
-    h('span', { class: 'meta-sin-movil' }, h('strong', null, 'Fecha de corte: '), textoCorte),
-    h('span', null, h('strong', null, 'Cobertura: '), `ventas ${cob(m.cobertura.ventas)} · ${gruposDistintos ? `compras ${cob(cg.compras)} · gastos ${cob(cg.gastos)}` : `compras ${cob(m.cobertura.compras)}`} · bancos ${m.bancos.extractos.length ? cob(m.cobertura.bancos) : 'sin extractos'}`),
-    h('span', { class: 'meta-sin-movil' }, h('strong', null, 'Última actualización: '), textoActualizacion),
-    h('span', { class: 'meta-iva meta-sin-movil' }, 'Valores en pesos colombianos, sin IVA.'));
-  // Celular: fecha de corte y última actualización siempre visibles en dos líneas; período consultado y cobertura
-  // se despliegan con el botón (los meses incompletos también se señalan en cada gráfico y comparación).
-  const metaMovil = h('div', { class: 'meta-movil' },
+    h('span', null, h('strong', null, 'Cobertura: '), `ventas ${cob(m.cobertura.ventas)} · ${gruposDistintos ? `compras ${cob(cg.compras)} · gastos ${cob(cg.gastos)}` : `compras ${cob(m.cobertura.compras)}`} · bancos ${m.bancos.extractos.length ? cob(m.cobertura.bancos) : 'sin extractos'}`));
+  const metaLinea = h('div', { class: 'meta-linea' },
     h('span', null, h('strong', null, 'Corte: '), textoCorte),
-    h('span', null, h('strong', null, 'Actualizado: '), textoActualizacion, h('span', { class: 'meta-iva' }, ' · Sin IVA')),
-    h('button', { type: 'button', class: 'btn-enlace meta-movil-mas', 'aria-expanded': String(metaMovilAbierta), 'aria-controls': 'meta-contexto',
-      onclick: () => { metaMovilAbierta = !metaMovilAbierta; pintarBarra(); } }, metaMovilAbierta ? 'Ocultar período y cobertura' : 'Ver período consultado y cobertura'));
+    h('span', null, h('strong', null, 'Actualizado: '), textoActualizacion),
+    h('span', { class: 'meta-iva' }, 'Pesos colombianos, sin IVA'),
+    h('button', { type: 'button', class: 'btn-enlace meta-mas', 'aria-expanded': String(metaMovilAbierta), 'aria-controls': 'meta-contexto',
+      onclick: () => { metaMovilAbierta = !metaMovilAbierta; pintarBarra(); } }, metaMovilAbierta ? 'Ocultar período y cobertura' : 'Período y cobertura'));
 
   // En celular los controles se pliegan para que las cifras queden a la vista; los filtros activos,
   // la fecha de corte, la cobertura y la última actualización siguen visibles debajo.
   const movilAbierto = leerPreferencia('filtros_movil_abiertos', false);
-  const activos = avanzados + (f.cliente ? 1 : 0) + (f.mes ? 1 : 0) + (f.desde || f.hasta ? 1 : 0);
+  const activos = avanzados + (f[dim] ? 1 : 0) + (f.mes ? 1 : 0) + (f.desde || f.hasta ? 1 : 0);
   const botonMovil = h('button', {
     type: 'button', class: 'btn btn-sec btn-filtros-movil', 'aria-expanded': String(movilAbierto), 'aria-controls': 'controles-filtro',
     onclick: () => { guardarPreferencia('filtros_movil_abiertos', !movilAbierto); pintarBarra(); },
   }, `${movilAbierto ? 'Ocultar filtros' : 'Filtros y período'}${activos ? ` (${activos} activos)` : ''}`);
 
-  b.append(botonMovil, h('div', { id: 'controles-filtro', class: `filtros${movilAbierto ? '' : ' filtros-plegados'}`, role: 'search', 'aria-label': 'Filtros' }, periodo, panel),
-    h('div', { class: 'chips', 'aria-live': 'polite' }, chips.length ? chips : h('span', { class: 'chip chip-vacio' }, 'Sin filtros activos')), metaMovil, meta);
+  // Resumen: la barra abre la zona «Detalle filtrado» (las tarjetas de arriba son el resumen anual y no cambian con
+  // el mes, las fechas ni las demás dimensiones). En las demás secciones, los filtros actúan sobre toda la página.
+  const zona = app.vista === 'resumen'
+    ? h('h2', { class: 'zona-titulo' }, 'Detalle filtrado', h('span', { class: 'zona-nota' }, ' · mes, fechas, cliente y demás filtros'))
+    : h('h2', { class: 'zona-titulo' }, 'Filtros', h('span', { class: 'zona-nota' }, ' · actúan sobre las cifras de esta página'));
+  // append() convierte null en el texto «null»: se agregan solo los elementos presentes.
+  b.append(...[zona, botonMovil, h('div', { id: 'controles-filtro', class: `filtros${movilAbierto ? '' : ' filtros-plegados'}`, role: 'search', 'aria-label': 'Filtros' }, periodo, panel),
+    chips.length ? h('div', { class: 'chips', 'aria-live': 'polite' }, chips) : null, metaLinea, meta].filter(Boolean));
 }
 
 // ---------------------------------------------------------------- Detalle y registro de origen
-function infoExportacion(extra = []) {
-  const f = app.filtros;
+function infoExportacion(extra = [], fx = null) {
+  const f = fx || app.filtros;
   const m = app.modelo;
-  const tf = textoFiltros();
+  const tf = textoFiltros(fx);
   return [
     ['Generado', fechaHora(new Date())],
     ['Usuario', `${app.sesion.usuario.nombre} (${ctx.esGestion ? 'Gestión' : 'Consulta'})`],
@@ -505,15 +587,18 @@ function resumenDetalle(columnas) {
 }
 
 // acciones: botones adicionales junto a «Descargar Excel» (por ejemplo, «Ver origen del documento»).
-function abrirDetalle({ titulo, formula, columnas, filas, nombre = 'detalle', nota = null, alClic = null, ordenInicial = undefined, acciones = null, etiquetaFila = null }) {
+// filtros / alcance: para una cifra que no usa todos los filtros activos (resumen anual), la descarga informa los suyos.
+function abrirDetalle({ titulo, formula, columnas, filas, nombre = 'detalle', nota = null, alClic = null, ordenInicial = undefined, acciones = null, etiquetaFila = null, filtros = null, alcance = null }) {
   // Por defecto, los registros más recientes primero (antes salían en el orden del archivo).
   const orden = ordenInicial !== undefined ? ordenInicial : (columnas.some((c) => c.id === 'fecha') ? { id: 'fecha', dir: 'desc' } : null);
+  // Si el detalle se abrió desde una tarjeta, su ficha (cifra completa, variación, período y fórmula) va arriba.
+  const ficha = tomarFicha();
   const resumen = resumenDetalle(columnas);
   const t = tabla({ columnas, filas, porPagina: 20, alClic: alClic || ((f) => abrirRegistro(f)), acciones, leyenda: titulo, ordenInicial: orden, ocultarVacias: true, etiquetaFila,
     alFiltrar: resumen.actualizar,
-    alDescargar: (visibles, { busqueda }) => ctx.descargar({ nombre, hojas: [{ nombre: 'Detalle', columnas, filas: visibles }],
-      extra: [['Detalle', titulo], ['Fórmula', formula || ''], ['Búsqueda dentro del detalle', busqueda || 'Ninguna'], ['Registros', String(visibles.length)]] }) });
-  abrirModal({ titulo, subtitulo: formula, ancho: 'grande', contenido: h('div', null, nota ? avisoCaja(nota) : null, resumen, t) });
+    alDescargar: (visibles, { busqueda }) => ctx.descargar({ nombre, filtros, hojas: [{ nombre: 'Detalle', columnas, filas: visibles }],
+      extra: [['Detalle', titulo], ...(alcance ? [['Alcance', alcance]] : []), ['Fórmula', formula || ''], ['Búsqueda dentro del detalle', busqueda || 'Ninguna'], ['Registros', String(visibles.length)]] }) });
+  abrirModal({ titulo, subtitulo: formula, ancho: 'grande', contenido: h('div', null, ficha, nota ? avisoCaja(nota) : null, resumen, t) });
 }
 
 function abrirRegistro(x) {

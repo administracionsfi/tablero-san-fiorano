@@ -4,7 +4,7 @@ import { variacion, pct, numero, fecha, mesLargo } from '../util/formato.js';
 import { kpi, tarjeta, opc, vacio, tabla, avisoCaja } from '../ui/componentes.js';
 import { grafico, COLORES, leyendaCobertura } from '../ui/graficos.js';
 import { ranking, concentracion, agrupar, mesesDeRango, serieMensual, restarAnio, consultarVentas, cantidadesPorUnidad, pasaFecha } from '../modelo/consultas.js';
-import { comparativos, COLS_VENTAS_DOC, COLS_VENTAS_LINEA, etiquetasMes, notaCobertura, TIPO_DOC } from './comunes.js';
+import { comparativos, COLS_VENTAS_DOC, COLS_VENTAS_LINEA, etiquetasMes, notaCobertura, TIPO_DOC, graficoRanking } from './comunes.js';
 
 export function render(raiz, ctx) {
   const { m, f } = ctx;
@@ -27,19 +27,19 @@ export function render(raiz, ctx) {
   const unidades = cantidadesPorUnidad(lineas);
 
   raiz.appendChild(h('div', { class: 'kpis' },
-    kpi({ titulo: 'Ventas brutas sin IVA', valor: mv.brutas, color: 'ventas', variacion: variacion(mv.brutas, ant?.brutas ?? null), etiquetaComparacion: c.etiquetaV,
+    kpi({ titulo: 'Ventas brutas sin IVA', valor: mv.brutas, icono: 'barras', variacion: variacion(mv.brutas, ant?.brutas ?? null), etiquetaComparacion: c.etiquetaV,
       ayuda: 'Suma de facturas (series configuradas como factura) a base sin IVA.', alClic: () => det('Facturas de venta', 'Σ base sin IVA de facturas', facturas, 'ventas_brutas') }),
     kpi({ titulo: 'Notas crédito', valor: mv.nc, color: 'nc', variacion: variacion(mv.nc, ant?.nc ?? null, { magnitud: true }), etiquetaComparacion: c.etiquetaV,
       sub: mv.pctNc !== null ? `${pct(mv.pctNc)} de las ventas brutas` : null, alClic: () => det('Notas crédito', 'Documentos de series de nota crédito (valores negativos)', notas, 'notas_credito') }),
     kpi({ titulo: 'Ventas netas sin IVA', valor: mv.netas, color: 'ventas', variacion: variacion(mv.netas, ant?.netas ?? null), etiquetaComparacion: c.etiquetaV,
       ayuda: 'Ventas brutas + notas crédito (negativas).', alClic: () => det('Ventas netas', 'Facturas + notas crédito', items, 'ventas_netas') }),
-    kpi({ titulo: 'Número de facturas', valor: mv.facturas, tipo: 'numero', variacion: variacion(mv.facturas, ant?.facturas ?? null), etiquetaComparacion: c.etiquetaV,
+    kpi({ titulo: 'Número de facturas', valor: mv.facturas, tipo: 'numero', icono: 'historial', variacion: variacion(mv.facturas, ant?.facturas ?? null), etiquetaComparacion: c.etiquetaV,
       alClic: () => det('Facturas de venta', 'Documentos de series de factura', facturas, 'facturas') }),
     kpi({ titulo: 'Ticket promedio por factura', valor: mv.ticket, compacto: false, variacion: variacion(mv.ticket, ant?.ticket ?? null), etiquetaComparacion: c.etiquetaV,
       ayuda: 'Ventas brutas sin IVA ÷ número de facturas del período. No incluye notas crédito.' }),
-    kpi({ titulo: 'Clientes con ventas', valor: mv.clientes, tipo: 'numero', variacion: variacion(mv.clientes, ant?.clientes ?? null), etiquetaComparacion: c.etiquetaV,
+    kpi({ titulo: 'Clientes con ventas', valor: mv.clientes, tipo: 'numero', icono: 'personas', variacion: variacion(mv.clientes, ant?.clientes ?? null), etiquetaComparacion: c.etiquetaV,
       ayuda: 'Clientes distintos (por NIT) con al menos una factura en el período.' }),
-    kpi({ titulo: 'Unidades vendidas', valor: unidades.length === 1 ? unidades[0].vendidas : null, tipo: 'numero',
+    kpi({ titulo: 'Unidades vendidas', valor: unidades.length === 1 ? unidades[0].vendidas : null, tipo: 'numero', icono: 'inventario',
       motivo: !m.ventas.tieneDetalle ? 'Requiere el detalle de ventas por artículo' : unidades.length > 1 ? `Hay ${unidades.length} unidades de medida distintas: ver tabla por unidad` : 'Sin cantidades',
       ayuda: `Suma de la columna de cantidad de las ventas por artículo (${unidades[0]?.unidad || ''}). Incluye servicios facturados por unidad, como transporte o arrendamiento.`,
       sub: unidades.length === 1 ? `Netas de devoluciones: ${numero(unidades[0].netas)} · fuente: ventas por artículo${lineas.length ? ` (${fecha(lineas.reduce((a, x) => (x.fecha < a ? x.fecha : a), '9999'))} – ${fecha(lineas.reduce((a, x) => (x.fecha > a ? x.fecha : a), ''))})` : ''}` : null })));
@@ -56,10 +56,10 @@ export function render(raiz, ctx) {
     const series = [{ nombre: 'Ventas netas', datos: s.map((x) => x.valor), color: COLORES.ventas }];
     if (sa.some((x) => x.valor !== null)) series.push({ nombre: 'Mismo mes del año anterior', datos: sa.map((x) => x.valor), color: COLORES.ventasAnt, tipo: 'line' });
     raiz.appendChild(h('div', { class: 'rejilla-2' },
-      tarjeta('Evolución mensual', grafico({ titulo: 'Ventas netas por mes', etiquetas: etiquetasMes(meses), series,
+      tarjeta('Evolución mensual', grafico({ id: 'ventas-evolucion', titulo: 'Ventas netas por mes', etiquetas: etiquetasMes(meses), series,
         alClic: (i) => ctx.setFiltros({ anio: meses[i].slice(0, 4), mes: meses[i].slice(5) }),
         nota: [leyendaCobertura(s), sa.every((x) => x.valor === null) ? 'No hay ventas del año anterior para comparar.' : ''].filter(Boolean).join(' ') || null })),
-      tarjeta('Notas crédito por mes', grafico({ titulo: 'Notas crédito por mes (valor absoluto)', etiquetas: etiquetasMes(meses),
+      tarjeta('Notas crédito por mes', grafico({ id: 'ventas-nc', titulo: 'Notas crédito por mes (valor absoluto)', etiquetas: etiquetasMes(meses),
         series: [{ nombre: 'Notas crédito', datos: nc.map((x) => (x.valor === null ? null : Math.abs(x.valor))), color: COLORES.nc }],
         alClic: (i) => det(`Notas crédito de ${mesLargo(meses[i])}`, `Notas crédito con fecha en ${mesLargo(meses[i])}`, notas.filter((x) => x.ym === meses[i]), 'notas_credito_mes') }))));
   }
@@ -75,6 +75,8 @@ export function render(raiz, ctx) {
     h('div', null, h('span', null, '5 principales'), h('strong', null, pct(con.top5))),
     h('div', null, h('span', null, '10 principales'), h('strong', null, pct(con.top10))),
     ...clases.map((x) => h('div', null, h('span', null, `Clase ${x.k}`), h('strong', null, `${x.n.toLocaleString('es-CO')} clientes`)))),
+  graficoRanking({ id: 'ventas-clientes', titulo: 'Ventas netas por cliente', filas: rk, color: COLORES.ventas, ejeX: 'Cliente', nombreResto: 'Demás clientes', serie: 'Ventas netas',
+    alClic: (r) => det(`Documentos de ${r.nombre}`, 'Documentos de venta del cliente en el período', r.items, 'cliente') }),
   tabla({
     columnas: [
       { id: 'pos', titulo: '#', tipo: 'numero', total: false }, { id: 'nombre', titulo: 'Cliente' },
@@ -91,7 +93,10 @@ export function render(raiz, ctx) {
 
   // ---- Canal y serie
   const porSerie = [...agrupar(items, (x) => `${x.serie}|${x.tipoDoc}|${x.canal}`).values()].sort((a, b) => b.valor - a.valor);
+  const rkCanal = ranking(items, (x) => x.canal, (x) => x.canal);
   raiz.appendChild(tarjeta('Ventas por serie y canal', opc({ nota: 'Interpretación de cada serie según Configuración. Las series «por confirmar» se muestran como tales.' }),
+    graficoRanking({ id: 'ventas-canal', titulo: 'Ventas netas por canal (todas las series)', filas: rkCanal, color: COLORES.ventas, ejeX: 'Canal', serie: 'Ventas netas',
+      alClic: (r) => det(`Ventas del canal ${r.nombre}`, 'Documentos del canal (facturas y notas crédito)', r.items, 'canal') }),
     tabla({ buscar: false, leyenda: 'Ventas por serie y canal', columnas: [
       { id: 'serie', titulo: 'Serie', valor: (g) => g.items[0].serie }, { id: 'tipo', titulo: 'Tipo', valor: (g) => TIPO_DOC[g.items[0].tipoDoc] },
       { id: 'canal', titulo: 'Canal', valor: (g) => g.items[0].canal }, { id: 'docs', titulo: 'Documentos', tipo: 'numero', valor: (g) => new Set(g.items.map((x) => x.docK)).size },
@@ -106,9 +111,13 @@ export function render(raiz, ctx) {
     raiz.appendChild(h('div', { class: 'rejilla-2' },
       tarjeta('Ventas por vendedor', sinVendedor
         ? avisoCaja('No disponible: los archivos de ventas cargados no incluyen el vendedor. Se activará cuando un archivo traiga esa columna.', 'info')
-        : tabla({ leyenda: 'Ventas por vendedor', columnas: [{ id: 'nombre', titulo: 'Vendedor' }, { id: 'docs', titulo: 'Documentos', tipo: 'numero' }, { id: 'valor', titulo: 'Ventas netas', tipo: 'moneda' }, { id: 'part', titulo: 'Participación', tipo: 'pct' }],
-          filas: rkV, alClic: (r) => det(`Ventas de ${r.nombre}`, 'Líneas de venta del vendedor', r.items, 'vendedor') })),
-      tarjeta('Productos por valor', tabla({ leyenda: 'Productos por valor', columnas: [{ id: 'nombre', titulo: 'Producto' }, { id: 'valor', titulo: 'Ventas netas', tipo: 'moneda' }, { id: 'part', titulo: 'Participación', tipo: 'pct' }, { id: 'clase', titulo: 'Clase' }],
+        : [graficoRanking({ id: 'ventas-vendedores', titulo: 'Ventas netas por vendedor', filas: rkV, color: COLORES.ventas, ejeX: 'Vendedor', nombreResto: 'Demás vendedores', serie: 'Ventas netas',
+          alClic: (r) => det(`Ventas de ${r.nombre}`, 'Líneas de venta del vendedor', r.items, 'vendedor') }),
+        tabla({ leyenda: 'Ventas por vendedor', columnas: [{ id: 'nombre', titulo: 'Vendedor' }, { id: 'docs', titulo: 'Documentos', tipo: 'numero' }, { id: 'valor', titulo: 'Ventas netas', tipo: 'moneda' }, { id: 'part', titulo: 'Participación', tipo: 'pct' }],
+          filas: rkV, alClic: (r) => det(`Ventas de ${r.nombre}`, 'Líneas de venta del vendedor', r.items, 'vendedor') })]),
+      tarjeta('Productos por valor', graficoRanking({ id: 'ventas-productos', titulo: 'Ventas netas por producto', filas: rkP, color: COLORES.ventas, ejeX: 'Producto', nombreResto: 'Demás productos', serie: 'Ventas netas',
+        alClic: (r) => det(`Ventas de ${r.nombre}`, 'Líneas de venta del producto', r.items, 'producto') }),
+      tabla({ leyenda: 'Productos por valor', columnas: [{ id: 'nombre', titulo: 'Producto' }, { id: 'valor', titulo: 'Ventas netas', tipo: 'moneda' }, { id: 'part', titulo: 'Participación', tipo: 'pct' }, { id: 'clase', titulo: 'Clase' }],
         filas: rkP, alClic: (r) => det(`Ventas de ${r.nombre}`, 'Líneas de venta del producto', r.items, 'producto') }))));
     if (unidades.length) {
       raiz.appendChild(tarjeta('Cantidades por unidad de medida', opc({ nota: 'Las cantidades de unidades de medida distintas no se suman entre sí.' }),

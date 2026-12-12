@@ -2,9 +2,9 @@
 import { h } from '../util/dom.js';
 import { variacion, numero } from '../util/formato.js';
 import { kpi, tarjeta, opc, vacio, tabla, avisoCaja, selector } from '../ui/componentes.js';
-import { grafico, colorCategoria, leyendaCobertura } from '../ui/graficos.js';
+import { grafico, COLORES, colorCategoria, leyendaCobertura } from '../ui/graficos.js';
 import { ranking, agrupar, mesesDeRango, serieMensual, pasaFecha, periodoComparacion, rangoEfectivo, cantidadesPorUnidad, filtrosParaRango } from '../modelo/consultas.js';
-import { COLS_VENTAS_LINEA, COLS_COMPRAS_ITEM, etiquetasMes, rangoTexto } from './comunes.js';
+import { COLS_VENTAS_LINEA, COLS_COMPRAS_ITEM, etiquetasMes, rangoTexto, graficoRanking } from './comunes.js';
 
 let lineaSel = '';
 
@@ -29,7 +29,7 @@ export function render(raiz, ctx) {
 
   // ---- Participación por línea
   raiz.appendChild(h('div', { class: 'rejilla-2' },
-    tarjeta('Participación de ventas por línea', grafico({ titulo: 'Ventas netas por línea', etiquetas: rkL.map((r) => r.nombre), horizontal: true, alto: Math.max(180, rkL.length * 36),
+    tarjeta('Participación de ventas por línea', grafico({ id: 'lineas-participacion', ejeX: 'Línea', titulo: 'Ventas netas por línea', etiquetas: rkL.map((r) => r.nombre), horizontal: true, alto: Math.max(180, rkL.length * 36),
       series: [{ nombre: 'Ventas netas', datos: rkL.map((r) => r.valor), color: rkL.map((r, i) => colorCategoria(r.nombre, i)) }],
       alClic: (i) => { lineaSel = rkL[i].id; ctx.setFiltros({}); } })),
     tarjeta('Resumen por línea', tabla({ buscar: false, leyenda: 'Resumen por línea', columnas: [
@@ -75,7 +75,7 @@ export function render(raiz, ctx) {
     h('div', { class: 'kpis' },
       kpi({ titulo: 'Ventas netas de la línea', valor: sel.valor, color: 'ventas', variacion: variacion(sel.valor, vAnt), etiquetaComparacion: etiquetaComp,
         alClic: () => ctx.detalle({ titulo: `Ventas de ${sel.nombre}`, formula: 'Σ valor sin IVA de las líneas de venta', columnas: COLS_VENTAS_LINEA, filas: itL, nombre: 'linea' }) }),
-      kpi({ titulo: 'Participación en las ventas', valor: total ? sel.valor / total : null, tipo: 'pct', ayuda: 'Ventas netas de la línea ÷ ventas netas con detalle por artículo del período filtrado.' }),
+      kpi({ titulo: 'Participación en las ventas', valor: total ? sel.valor / total : null, tipo: 'pct', icono: 'porcentaje', ayuda: 'Ventas netas de la línea ÷ ventas netas con detalle por artículo del período filtrado.' }),
       kpi({ titulo: 'Notas crédito de la línea', valor: ncL.reduce((a, x) => a + x.valor, 0), color: 'nc', variacion: variacion(ncL.reduce((a, x) => a + x.valor, 0), ncAnt, { magnitud: true }), etiquetaComparacion: etiquetaComp,
         alClic: () => ctx.detalle({ titulo: `Notas crédito de ${sel.nombre}`, formula: 'Líneas de notas crédito', columnas: COLS_VENTAS_LINEA, filas: ncL, nombre: 'linea_nc' }) })),
     comp.motivo ? h('p', { class: 'nota' }, `Comparación: ${comp.motivo}.`) : null);
@@ -84,18 +84,24 @@ export function render(raiz, ctx) {
   if (r) {
     const meses = mesesDeRango(r.desde, r.hasta, f.mes);
     const s = serieMensual(itL, meses, m.cobertura.ventasDetalle);
-    bloque.appendChild(grafico({ titulo: `Evolución mensual – ${sel.nombre}`, etiquetas: etiquetasMes(meses), series: [{ nombre: 'Ventas netas', datos: s.map((x) => x.valor), color: colorCategoria(sel.nombre, 0) }], nota: leyendaCobertura(s) || null }));
+    bloque.appendChild(grafico({ id: 'lineas-evolucion', titulo: `Evolución mensual – ${sel.nombre}`, etiquetas: etiquetasMes(meses), series: [{ nombre: 'Ventas netas', datos: s.map((x) => x.valor), color: colorCategoria(sel.nombre, 0) }], nota: leyendaCobertura(s) || null }));
   }
 
   const rkP = ranking(itL, (x) => x.referencia, (x) => `${x.referencia} · ${x.descripcion}`);
   const rkC = ranking(itL, (x) => x.terceroId, (x) => x.tercero);
   bloque.appendChild(h('div', { class: 'rejilla-2' },
-    h('div', null, h('h3', null, 'Productos principales'), tabla({ leyenda: 'Productos de la línea', columnas: [
+    h('div', null, h('h3', null, 'Productos principales'),
+      graficoRanking({ id: 'lineas-productos', titulo: `Ventas netas por producto – ${sel.nombre}`, filas: rkP, color: colorCategoria(sel.nombre, 0), ejeX: 'Producto', nombreResto: 'Demás productos', serie: 'Ventas netas',
+        alClic: (p) => ctx.detalle({ titulo: `Documentos de ${p.nombre}`, formula: 'Líneas de venta del producto', columnas: COLS_VENTAS_LINEA, filas: p.items, nombre: 'producto' }) }),
+      tabla({ leyenda: 'Productos de la línea', columnas: [
       { id: 'nombre', titulo: 'Producto' }, { id: 'unidad', titulo: 'Unidad', valor: (p) => [...new Set(p.items.map((x) => x.unidad))].join(', ') },
       { id: 'cant', titulo: 'Cantidad neta', tipo: 'numero', total: false, valor: (p) => (new Set(p.items.map((x) => x.unidad)).size === 1 ? p.items.reduce((a, x) => a + (x.cantidad || 0), 0) : null) },
       { id: 'valor', titulo: 'Ventas netas', tipo: 'moneda' }, { id: 'part', titulo: 'Participación', tipo: 'pct' }],
     filas: rkP, alClic: (p) => ctx.detalle({ titulo: `Documentos de ${p.nombre}`, formula: 'Líneas de venta del producto', columnas: COLS_VENTAS_LINEA, filas: p.items, nombre: 'producto' }) })),
-    h('div', null, h('h3', null, 'Clientes principales'), tabla({ leyenda: 'Clientes de la línea', columnas: [
+    h('div', null, h('h3', null, 'Clientes principales'),
+      graficoRanking({ id: 'lineas-clientes', titulo: `Ventas netas por cliente – ${sel.nombre}`, filas: rkC, color: colorCategoria(sel.nombre, 0), ejeX: 'Cliente', nombreResto: 'Demás clientes', serie: 'Ventas netas',
+        alClic: (p) => ctx.detalle({ titulo: `Compras de ${p.nombre} en ${sel.nombre}`, formula: 'Líneas de venta del cliente en la línea', columnas: COLS_VENTAS_LINEA, filas: p.items, nombre: 'cliente_linea' }) }),
+      tabla({ leyenda: 'Clientes de la línea', columnas: [
       { id: 'nombre', titulo: 'Cliente' }, { id: 'valor', titulo: 'Ventas netas', tipo: 'moneda' }, { id: 'part', titulo: 'Participación', tipo: 'pct' }],
     filas: rkC, alClic: (p) => ctx.detalle({ titulo: `Compras de ${p.nombre} en ${sel.nombre}`, formula: 'Líneas de venta del cliente en la línea', columnas: COLS_VENTAS_LINEA, filas: p.items, nombre: 'cliente_linea' }) }))));
 
@@ -113,9 +119,14 @@ export function render(raiz, ctx) {
       const o = { linea: x.k };
       for (const a of anios) o[a] = x.items.filter((y) => y.fecha.startsWith(a)).reduce((s, y) => s + y.valor, 0);
       return o;
+    }).sort((a, b) => b[anios[anios.length - 1]] - a[anios[anios.length - 1]]);
+    const colorAnio = (i) => (i === anios.length - 1 ? COLORES.ventas : i === anios.length - 2 ? COLORES.ventasAnt : '#D9D4D3');
+    const graficoAnios = grafico({ id: 'lineas-anios', titulo: 'Ventas netas por línea y año', etiquetas: filas.map((x) => x.linea), ejeX: 'Línea', serieTortaInicial: anios.length - 1,
+      series: anios.map((a, i) => ({ nombre: a, datos: filas.map((x) => x[a]), color: colorAnio(i) })),
+      alClic: (i) => { lineaSel = filas[i].linea; ctx.setFiltros({}); }
     });
     raiz.appendChild(tarjeta('Ventas por línea y año', opc({ nota: 'Años completos según los datos cargados. Para comparar con cobertura equivalente use la vista Comparaciones o seleccione un período.' }),
-      tabla({ buscar: false, columnas: [{ id: 'linea', titulo: 'Línea' }, ...anios.map((a) => ({ id: a, titulo: a, tipo: 'moneda' }))], filas })));
+      graficoAnios, tabla({ buscar: false, columnas: [{ id: 'linea', titulo: 'Línea' }, ...anios.map((a) => ({ id: a, titulo: a, tipo: 'moneda' }))], filas })));
   }
 
   seccionCompras(raiz, ctx);
@@ -132,6 +143,8 @@ function seccionCompras(raiz, ctx) {
   raiz.appendChild(tarjeta('Compras de mercancía por referencia', opc({ id: 'sec-compras-ref',
     nota: conLinea.length ? `${conLinea.length.toLocaleString('es-CO')} de ${items.length.toLocaleString('es-CO')} líneas de compra tienen línea asignada por regla.`
       : 'El archivo de compras no informa la línea. Para agrupar compras por línea, defina reglas por prefijo de código en Configuración.' }),
+  graficoRanking({ id: 'lineas-compras-ref', titulo: 'Compras de mercancía por referencia', filas: rk, etiqueta: (r) => `${r.id} · ${r.nombre}`, color: COLORES.compras, ejeX: 'Referencia', nombreResto: 'Demás referencias', serie: 'Compras sin IVA',
+    alClic: (r) => ctx.detalle({ titulo: `Compras de ${r.id}`, formula: 'Líneas de compra de la referencia', columnas: COLS_COMPRAS_ITEM, filas: r.items, nombre: 'compras_referencia' }) }),
   tabla({ leyenda: 'Compras de mercancía por referencia', columnas: [
     { id: 'id', titulo: 'Referencia' }, { id: 'nombre', titulo: 'Descripción' }, { id: 'linea', titulo: 'Línea', valor: (r) => r.items[0].linea },
     { id: 'unidades', titulo: 'Unidades', tipo: 'numero', total: false, valor: (r) => r.items.reduce((a, x) => a + (x.unidades || 0), 0) },

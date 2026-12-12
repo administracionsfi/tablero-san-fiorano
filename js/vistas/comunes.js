@@ -1,7 +1,8 @@
 // Definiciones compartidas por las vistas.
 import { h } from '../util/dom.js';
 import { GRUPOS_COMPRA } from '../modelo/config_defecto.js';
-import { fecha, mesCorto, monedaCorta, pct, variacion, textoVariacion } from '../util/formato.js';
+import { fecha, mesCorto, monedaCorta, pct, numero, variacion, textoVariacion } from '../util/formato.js';
+import { grafico } from '../ui/graficos.js';
 import { consultarVentas, consultarCompras, metricasVentas, metricasCompras, periodoComparacion, filtrosParaRango, rangoEfectivo, rangoFiltro, diasCubiertos, coberturaCompras, coberturaComprasDoc, textosGrupo } from '../modelo/consultas.js';
 
 export const TIPO_DOC = {
@@ -198,3 +199,23 @@ export function enlaceSeccion(id, texto, ctx, vista) {
 
 export const etiquetasMes = (meses) => meses.map(mesCorto);
 export { monedaCorta, pct };
+
+// Gráfica de un informe de clasificación (clientes, proveedores, productos, vendedores…): los `top` principales en
+// barras o líneas, y en la torta además «el resto», para que represente el total completo. filas: todas las del
+// informe (no solo las visibles), con valor numérico; alClic recibe la fila pulsada.
+export function graficoRanking({ id, titulo, filas, etiqueta = (r) => r.nombre, valor = (r) => r.valor, top = 10, color, colorDe = null, ejeX, nombreResto = 'Resto', serie = 'Valor sin IVA', alClic = null, tipoValor = 'moneda' }) {
+  const ordenadas = filas.filter((r) => typeof valor(r) === 'number').sort((a, b) => valor(b) - valor(a));
+  const sel = ordenadas.slice(0, top);
+  if (!sel.length) return null;
+  const n = ordenadas.length - sel.length;
+  const total = ordenadas.reduce((a, r) => a + valor(r), 0);
+  const restoValor = total - sel.reduce((a, r) => a + valor(r), 0);
+  const fmt = tipoValor === 'moneda' ? monedaCorta : (v) => numero(v);
+  return grafico({
+    id, titulo, etiquetas: sel.map(etiqueta), series: [{ nombre: serie, datos: sel.map(valor), color: colorDe ? sel.map(colorDe) : color }],
+    horizontal: true, alto: Math.max(200, Math.min(260, 70 + sel.length * 20)), ejeX, tipoValor,
+    resto: n > 0 ? { nombre: `${nombreResto} (${numero(n)})`, valor: restoValor } : null,
+    nota: n > 0 ? `Se muestran los ${sel.length} principales de ${numero(ordenadas.length)}; los demás suman ${fmt(restoValor)}${total ? ` (${pct(restoValor / total)})` : ''}.` : null,
+    alClic: alClic ? (i) => { if (sel[i]) alClic(sel[i]); } : null,
+  });
+}

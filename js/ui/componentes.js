@@ -1,6 +1,7 @@
 // Componentes reutilizables: tarjetas de indicador, tablas interactivas, modales y estados.
 import { h, limpiar, nuevoId } from '../util/dom.js';
 import { moneda, monedaCorta, numero, pct, fecha, mesCorto, textoVariacion, normalizarTexto, ND, esNum } from '../util/formato.js';
+import { icono } from './iconos.js';
 
 export function formatear(tipo, v) {
   switch (tipo) {
@@ -48,73 +49,73 @@ export function lineaVariacion(variacion, { tipo = 'moneda', etiquetaComparacion
     etiquetaComparacion ? h('span', { class: 'kpi-comp' }, ` · ${etiquetaComparacion}`) : null);
 }
 
-// Ayuda «ⓘ»: un botón propio (nunca dentro de otro botón) que despliega la explicación en la tarjeta,
-// porque el texto de «title» no se ve en pantallas táctiles.
-function ayudaDesplegable(ayuda, titulo) {
-  const id = nuevoId('ayuda');
-  const texto = h('div', { class: 'ayuda-texto', id, role: 'note', hidden: true }, ayuda);
-  const boton = h('button', { type: 'button', class: 'ayuda', title: ayuda, 'aria-label': `Cómo se calcula: ${titulo}`, 'aria-expanded': 'false', 'aria-controls': id,
-    onclick: (e) => {
-      e.stopPropagation();
-      const abrir = texto.hidden;
-      texto.hidden = !abrir;
-      boton.setAttribute('aria-expanded', String(abrir));
-    } }, 'ⓘ');
-  return { boton, texto };
+// ---------------- Tarjeta compacta de indicador (diseño «Claro y compacto») ----------------
+// La tarjeta muestra solo un ícono, el nombre y la cifra principal. Al pulsarla:
+//  - si tiene detalle (alClic), se abre el detalle de registros con una ficha arriba (cifra completa, variación,
+//    período y cómo se calcula);
+//  - si no lo tiene, se abre la ficha sola.
+// Al pasar el cursor, el título emergente muestra la cifra completa y la variación. Un dato no disponible se muestra
+// con un guion «—» (nunca como cero) y su motivo queda en la ficha y en la etiqueta accesible.
+const ICONO_COLOR = { ventas: 'barras', compras: 'compras', gastos: 'gastos', bancos: 'bancos', nc: 'devolucion', ajustes: 'ajuste', inventario: 'inventario', alerta: 'alerta' };
+const ICONO_TIPO = { numero: 'cifra', pct: 'porcentaje', decimal: 'cifra', moneda: 'barras' };
+
+// Ficha pendiente: la toma abrirDetalle (main.js) cuando la tarjeta abre un detalle de registros en el mismo clic.
+let fichaPendiente = null;
+export function tomarFicha() { const f = fichaPendiente; fichaPendiente = null; return f; }
+
+function fichaKpi({ titulo, principal, completo, nd, motivo, sub, variacion, etiquetaComparacion, textoVar, tipo, ayuda, color }) {
+  return h('div', { class: `ficha-kpi ficha-${color}` },
+    h('div', { class: 'ficha-cifra' },
+      h('span', { class: 'ficha-titulo' }, titulo),
+      h('strong', { class: nd ? 'kpi-nd' : null }, nd ? ND : (completo || principal)),
+      completo && completo !== principal ? h('span', { class: 'ficha-corta' }, `(${principal})`) : null),
+    nd && motivo ? h('p', { class: 'ficha-motivo' }, motivo) : null,
+    lineaVariacion(variacion, { tipo, etiquetaComparacion, textoVar, clase: 'ficha-var' }),
+    sub ? h('p', { class: 'ficha-sub' }, sub) : null,
+    ayuda ? h('p', { class: 'ficha-ayuda' }, h('strong', null, 'Cómo se calcula: '), ayuda) : null);
 }
 
-// Tarjeta de indicador. Si abre un detalle, la tarjeta es un contenedor y la acción es un botón propio cuya zona
-// de clic cubre toda la tarjeta; así la ayuda ⓘ puede ser otro botón sin anidar elementos interactivos.
-export function kpi({ titulo, valor, tipo = 'moneda', motivo, sub, variacion, etiquetaComparacion, textoVar = null, color = 'neutro', alClic, ayuda, compacto = true }) {
+export function kpi({ titulo, valor, tipo = 'moneda', motivo, sub, variacion, etiquetaComparacion, textoVar = null, color = 'neutro', alClic, ayuda, compacto = true, icono: nombreIcono = null, marca = null }) {
   const nd = !esNum(valor);
-  const principal = nd ? ND : (tipo === 'moneda' && compacto ? monedaCorta(valor) : formatear(tipo, valor));
-  // El valor completo solo se muestra si aporta algo distinto del abreviado (evita «$ 0» / «$ 0»).
-  const completo = !nd && tipo === 'moneda' && moneda(valor) !== principal ? moneda(valor) : null;
-  const varEl = lineaVariacion(variacion, { tipo, etiquetaComparacion, textoVar });
-  const clic = alClic && !nd;
-  const ay = ayuda ? ayudaDesplegable(ayuda, titulo) : null;
-  return h('div', { class: `kpi kpi-${color}${clic ? ' kpi-clic' : ''}` },
-    h('div', { class: 'kpi-titulo' }, h('span', { class: 'kpi-titulo-txt' }, titulo), ay?.boton,
-      clic ? h('button', { type: 'button', class: 'kpi-abrir', onclick: alClic, 'aria-label': `${titulo}: ${principal}.${variacion && variacion.abs !== null ? ` ${textoVariacionLector(variacion, { tipo, textoVar })}.` : ''} Ver detalle` },
-        h('span', { class: 'kpi-abrir-txt', 'aria-hidden': 'true' }, 'Ver detalle'), h('span', { 'aria-hidden': 'true' }, ' ›')) : null),
-    ay?.texto,
-    h('div', { class: `kpi-valor ${nd ? 'kpi-nd' : ''}` }, principal),
-    completo ? h('div', { class: 'kpi-completo' }, completo) : null,
-    nd && motivo ? h('div', { class: 'kpi-motivo' }, motivo) : null,
-    sub ? h('div', { class: 'kpi-sub' }, sub) : null,
-    varEl);
-}
-
-// Indicador principal de una sección, con su desglose. La tarjeta no es un botón: «Ver detalle» y cada fila
-// del desglose son botones propios, para no anidar elementos interactivos (la ayuda ⓘ queda fuera de ellos).
-export function kpiPrincipal({ titulo, valor, variacion, textoVar = null, ayuda, alClic, color = 'neutro', desglose = [] }) {
-  const nd = !esNum(valor);
-  const corto = nd ? ND : monedaCorta(valor);
-  const largo = nd ? null : moneda(valor);
-  const fila = (d) => {
-    const ndD = !esNum(d.valor);
-    const partes = [
-      h('span', { class: 'kpi-desglose-titulo' }, d.titulo),
-      h('strong', { class: `kpi-desglose-valor ${ndD ? 'kpi-nd' : ''}` }, ndD ? ND : monedaCorta(d.valor)),
-      d.nota ? h('span', { class: 'kpi-desglose-nota' }, d.nota) : null,
-      lineaVariacion(d.variacion, { textoVar: d.textoVar, clase: 'kpi-desglose-var' }),
-    ];
-    // La etiqueta del botón reemplaza su contenido para el lector de pantalla: incluye también la variación.
-    const varLector = textoVariacionLector(d.variacion, { textoVar: d.textoVar });
-    return h('li', null, d.alClic && !ndD
-      ? h('button', { type: 'button', class: 'kpi-desglose-fila kpi-desglose-clic', onclick: d.alClic, 'aria-label': `${d.titulo}: ${ndD ? ND : monedaCorta(d.valor)}.${varLector ? ` ${varLector}.` : ''} Ver detalle` }, ...partes, h('span', { class: 'kpi-desglose-ir', 'aria-hidden': 'true' }, '›'))
-      : h('div', { class: 'kpi-desglose-fila' }, ...partes));
+  const principal = nd ? '—' : (tipo === 'moneda' && compacto ? monedaCorta(valor) : formatear(tipo, valor));
+  // Cifra completa en pesos (en la ficha y en el título emergente).
+  const completo = !nd && tipo === 'moneda' ? moneda(valor) : null;
+  const datosFicha = { titulo, principal, completo, nd, motivo, sub, variacion, etiquetaComparacion, textoVar, tipo, ayuda, color };
+  const varLector = variacion && variacion.abs !== null ? textoVariacionLector(variacion, { tipo, textoVar }) : '';
+  const conDetalle = alClic && !nd;
+  const clic = () => {
+    if (conDetalle) {
+      fichaPendiente = fichaKpi(datosFicha);
+      try { alClic(); } finally { fichaPendiente = null; }
+    } else {
+      abrirModal({ titulo, ancho: 'peq', contenido: fichaKpi(datosFicha) });
+    }
   };
-  const ay = ayuda ? ayudaDesplegable(ayuda, titulo) : null;
-  return h('div', { class: `kpi kpi-principal kpi-${color}` },
-    h('div', { class: 'kpi-principal-cab' },
-      h('div', { class: 'kpi-titulo' }, h('span', { class: 'kpi-titulo-txt' }, titulo), ay?.boton),
-      alClic && !nd ? h('button', { type: 'button', class: 'btn-enlace kpi-ver', onclick: alClic, 'aria-label': `${titulo}: ${corto}.${variacion && variacion.abs !== null ? ` ${textoVariacionLector(variacion, { textoVar })}.` : ''} Ver detalle` }, 'Ver detalle ›') : null),
-    ay?.texto,
-    h('div', { class: `kpi-valor ${nd ? 'kpi-nd' : ''}` }, corto),
-    largo && largo !== corto ? h('div', { class: 'kpi-completo' }, largo) : null,
-    lineaVariacion(variacion, { textoVar }),
-    desglose.length ? h('ul', { class: 'kpi-desglose', 'aria-label': `Desglose de ${titulo.toLowerCase()}` }, desglose.map(fila)) : null);
+  const emergente = [nd ? `No disponible${motivo ? `: ${motivo}` : ''}` : (completo || principal),
+    varLector ? `${varLector}${etiquetaComparacion ? ` · ${etiquetaComparacion}` : ''}` : '',
+    conDetalle ? 'Pulse para ver el detalle' : 'Pulse para ver cómo se calcula'].filter(Boolean).join('\n');
+  return h('button', {
+    type: 'button', class: `kpi kpi-${color}${nd ? ' kpi-sin-dato' : ''}`, onclick: clic, title: emergente,
+    'aria-label': `${titulo}: ${nd ? `no disponible${motivo ? ` (${motivo})` : ''}` : (completo || principal)}.${varLector ? ` ${varLector}.` : ''} ${conDetalle ? 'Ver detalle' : 'Ver cómo se calcula'}`,
+  },
+  h('span', { class: 'kpi-cab', 'aria-hidden': 'true' }, icono(nombreIcono || ICONO_COLOR[color] || ICONO_TIPO[tipo] || 'cifra', { clase: 'kpi-icono' }), h('span', { class: 'kpi-titulo' }, titulo)),
+  h('strong', { class: 'kpi-valor', 'aria-hidden': 'true' }, principal),
+  marca ? h('span', { class: 'kpi-marca', 'aria-hidden': 'true' }, marca) : null);
+}
+
+// Indicador principal de una sección con su desglose: la cifra principal y cada parte del desglose son tarjetas
+// compactas en la misma fila (devuelve una lista de tarjetas).
+export function kpiPrincipal({ titulo, valor, variacion, textoVar = null, ayuda, alClic, color = 'neutro', desglose = [], icono: nombreIcono = null }) {
+  return [
+    kpi({ titulo, valor, variacion, textoVar, ayuda, alClic, color, icono: nombreIcono }),
+    ...desglose.map((d) => kpi({ titulo: d.titulo, valor: d.valor, variacion: d.variacion, textoVar: d.textoVar, alClic: d.alClic, color: d.color || 'neutro',
+      icono: d.icono || null, sub: d.nota || null, ayuda: d.ayuda || null })),
+  ];
+}
+
+// Título de zona: «Resumen anual», «Detalle filtrado», etc.
+export function zonaTitulo(titulo, nota) {
+  return h('h2', { class: 'zona-titulo' }, titulo, nota ? h('span', { class: 'zona-nota' }, ` · ${nota}`) : null);
 }
 
 // Desplaza la página hasta una sección y le pasa el foco (para teclado y lectores de pantalla).
@@ -168,10 +169,17 @@ export function indiceSecciones(items) {
 
 export function tarjeta(titulo, ...contenido) {
   const opciones = contenido[0] && contenido[0].__opciones ? contenido.shift() : {};
-  return h('section', { class: `tarjeta ${opciones.clase || ''}`, id: opciones.id || null },
+  const sec = h('section', { class: `tarjeta ${opciones.clase || ''}`, id: opciones.id || null },
     titulo ? h('div', { class: 'tarjeta-cab' }, h('h2', null, titulo), opciones.acciones || null) : null,
     opciones.nota ? h('p', { class: 'nota' }, opciones.nota) : null,
     ...contenido);
+  // Con un solo gráfico, su selector Torta / Barras / Líneas con puntos va en el encabezado, junto al título.
+  const graficos = titulo ? sec.querySelectorAll('.grafico') : [];
+  if (graficos.length === 1) {
+    const controles = graficos[0].querySelector('.grafico-controles');
+    if (controles) { sec.classList.add('tarjeta-grafico'); sec.querySelector('.tarjeta-cab').appendChild(controles); }
+  }
+  return sec;
 }
 export const opc = (o) => ({ __opciones: true, ...o });
 

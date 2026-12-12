@@ -5,7 +5,7 @@ import { kpi, kpiPrincipal, tarjeta, opc, vacio, tabla, avisoCaja, avisoPlegable
 import { grafico, COLORES, colorCategoria, leyendaCobertura } from '../ui/graficos.js';
 import { ranking, concentracion, agrupar, mesesDeRango, serieMensual, restarAnio, consultarCompras, filtrosParaRango, estadoCobertura, APLICA, textosGrupo, coberturaCompras, coberturaComprasDoc } from '../modelo/consultas.js';
 import { ORDEN_CATEGORIAS, GRUPOS_COMPRA, ORDEN_GRUPOS, grupoDeSerie } from '../modelo/config_defecto.js';
-import { comparativos, comparabilidadSinDetalle, COLS_COMPRAS_ITEM, COLS_COMPRAS_DOC, etiquetasMes, rangoTexto } from './comunes.js';
+import { comparativos, comparabilidadSinDetalle, COLS_COMPRAS_ITEM, COLS_COMPRAS_DOC, etiquetasMes, rangoTexto, graficoRanking } from './comunes.js';
 
 const ordenCat = (a, b) => {
   const ia = ORDEN_CATEGORIAS.indexOf(a), ib = ORDEN_CATEGORIAS.indexOf(b);
@@ -161,23 +161,24 @@ export function render(raiz, ctx) {
   };
   const gruposPresentes = ORDEN_GRUPOS.filter((g) => mc.grupos[g] || ant?.grupos[g]);
   raiz.appendChild(h('section', { class: 'bloque-kpis', id: 'sec-indicadores', 'aria-label': `Indicadores de ${T.nombre}` },
-    h('p', { class: 'linea-comparacion' }, textoComparacion),
-    compSin ? avisoPlegable(compSin.resumen, compSin.explicacion) : null,
+    // Tarjetas compactas primero; la explicación del período de comparación (variaciones en la ficha de cada tarjeta), debajo.
     !f.grupo && gruposPresentes.length ? h('div', { class: 'kpis kpis-grupos' }, gruposPresentes.map(grupoKpi)) : null,
     h('div', { class: 'kpis kpis-compras' },
       kpiPrincipal({ titulo: `${T.netas} sin IVA`, valor: nd(mc.netas), color: f.grupo === 'gastos' ? 'gastos' : 'compras', variacion: vr(mc.netas, ant?.netas),
         ayuda: `${T.brutas} + ajustes (los ajustes vienen en negativo).`, alClic: detSi(items, () => det(T.netas, `${T.brutas} + ajustes (negativos)`, items, `${pre}_netas`)),
         desglose: [
-          { titulo: T.brutas, nota: 'Facturas y documentos soporte', valor: nd(mc.brutas), variacion: vr(mc.brutas, ant?.brutas),
+          { titulo: T.brutas, icono: esGastos ? 'gastos' : 'compras', nota: 'Facturas y documentos soporte', valor: nd(mc.brutas), variacion: vr(mc.brutas, ant?.brutas),
             alClic: detSi(brutasItems, () => det(T.brutas, 'Σ importe sin IVA de facturas y documentos soporte', brutasItems, `${pre}_brutas`)) },
-          { titulo: T.ajustes, nota: 'Devoluciones y notas (series de ajuste)', valor: nd(mc.ajustes), variacion: vr(mc.ajustes, ant?.ajustes, { magnitud: true }), textoVar: textoAjustes,
+          { titulo: T.ajustes, icono: 'ajuste', nota: 'Devoluciones y notas (series de ajuste)', valor: nd(mc.ajustes), variacion: vr(mc.ajustes, ant?.ajustes, { magnitud: true }), textoVar: textoAjustes,
             alClic: detSi(ajustes, () => det(T.ajustes, 'Documentos de series de ajuste (valores negativos)', ajustes, `ajustes_${pre}`)) },
         ] }),
-      kpi({ titulo: docTxt, valor: nd(mc.documentos), tipo: 'numero', variacion: vr(mc.documentos, ant?.documentos),
+      kpi({ titulo: docTxt, valor: nd(mc.documentos), tipo: 'numero', icono: 'historial', variacion: vr(mc.documentos, ant?.documentos),
         sub: docs.some(esParcial) ? `${docs.filter(esParcial).length.toLocaleString('es-CO')} con líneas fuera de los filtros` : null,
       alClic: detSi(docs, () => detDocs(docTxt, `Documentos con ${T.nombre} en la selección (clic en un documento para ver sus líneas)`, docs, `${pre}_documentos`)) }),
-      kpi({ titulo: `Proveedores con ${T.nombre}`, valor: nd(mc.proveedores), tipo: 'numero', variacion: vr(mc.proveedores, ant?.proveedores),
+      kpi({ titulo: `Proveedores con ${T.nombre}`, valor: nd(mc.proveedores), tipo: 'numero', icono: 'personas', variacion: vr(mc.proveedores, ant?.proveedores),
         alClic: mc.proveedores ? () => irASeccion('sec-proveedores') : null })),
+    h('p', { class: 'linea-comparacion' }, textoComparacion),
+    compSin ? avisoPlegable(compSin.resumen, compSin.explicacion) : null,
     notaSinDetalle));
 
   // ---- Evolución: sin filtro de grupo, compras y gastos apilados; con un grupo elegido, por categoría.
@@ -230,7 +231,7 @@ export function render(raiz, ctx) {
     const notaClic = porGrupo
       ? `${movil ? 'Toque' : 'Pulse'} un segmento para ver ese grupo en el mes, o la zona sobre la barra para ver todo el mes. Para ver el reparto por categoría, elija «Compras» o «Gastos» arriba.`
       : movil ? `Toque una barra para ver el mes. El reparto por categoría está en «${T.titulo} por categoría».` : 'Pulse un segmento para ver esa categoría en el mes, o la zona sobre la barra para ver todo el mes.';
-    raiz.appendChild(tarjeta(tituloGraf, opc({ id: 'sec-evolucion' }), grafico({ titulo: tituloGraf, tituloVisible: false, etiquetas: etiquetasMes(meses), series, apilado, alto: movil ? 260 : 320,
+    raiz.appendChild(tarjeta(tituloGraf, opc({ id: 'sec-evolucion' }), grafico({ id: `${pre}-evolucion`, titulo: tituloGraf, tituloVisible: false, etiquetas: etiquetasMes(meses), series, apilado, alto: movil ? 260 : 320,
       alClic: alClicMes, totales: apilado,
       nota: [notaClic, apilado && !movil ? 'La cifra sobre cada columna es el total del mes (sin la línea del año anterior).' : '', leyendaCobertura(total),
         ant12.every((x) => x.valor === null) ? `No hay ${T.nombre} del año anterior para comparar en estos meses.` : '',
@@ -272,6 +273,8 @@ export function render(raiz, ctx) {
     ? ` «${catSinDetalle}» no se compara porque el archivo por documento no cubre igual los dos períodos; los totales de comparación y de variación la excluyen.` : '';
   raiz.appendChild(tarjeta(`${T.titulo} por categoría`, opc({ id: 'sec-categorias',
     nota: `Clasificación por reglas editables en Configuración (prefijo de la referencia: cuenta PUC o código de artículo). La categoría describe qué se compró; el grupo (compras o gastos) depende de la serie del documento.${colsGrupoCat.length ? ' Las columnas «De compras» y «De gastos» reparten cada categoría por grupo.' : ''} ${hayComparacion ? `Comparación con ${rangoTexto(c.pc.anterior)}.` : textoComparacion}${notaCatSin}` }),
+  graficoRanking({ id: `${pre}-categorias`, titulo: `${T.netas} por categoría`, filas: filasCat, etiqueta: (r) => r.categoria, colorDe: (r) => colorCategoria(r.categoria, filasCat.indexOf(r)),
+    ejeX: 'Categoría', serie: T.netas, alClic: (r) => r.items.length && det(`${T.titulo}: ${r.categoria}`, `Σ valor sin IVA de las líneas clasificadas como ${r.categoria} en el período y filtros activos`, r.items, 'categoria') }),
   tabla({ buscar: false, leyenda: `${T.titulo} por categoría`, columnas: colsCat, filas: filasCat, etiquetaFila: (r) => `Ver líneas de ${r.categoria}`,
     alClic: (r) => r.items.length && det(`${T.titulo}: ${r.categoria}`, `Σ valor sin IVA de las líneas clasificadas como ${r.categoria} en el período y filtros activos`, r.items, 'categoria'),
     alDescargar: descargar(`${pre}_categorias`, `${T.titulo} por categoría`, (filas) => [
@@ -293,6 +296,8 @@ export function render(raiz, ctx) {
       h('div', null, h('span', null, '5 principales'), h('strong', null, pct(con.top5))),
       h('div', null, h('span', null, '10 principales'), h('strong', null, pct(con.top10))),
       h('div', null, h('span', null, 'Proveedores'), h('strong', null, rk.length.toLocaleString('es-CO')))),
+    graficoRanking({ id: `${pre}-proveedores`, titulo: `${T.netas} por proveedor`, filas: rk, color: esGastos ? COLORES.gastos : COLORES.compras, ejeX: 'Proveedor', nombreResto: 'Demás proveedores', serie: T.netas,
+      alClic: (r) => { const ks = new Set(r.items.map((x) => x.docK)); detDocs(`Documentos de ${r.nombre}`, `${docTxt} del proveedor (clic en un documento para ver sus líneas)`, m.compras.docs.filter((d) => ks.has(d.docK) && (!f.grupo || d.grupo === f.grupo)), 'proveedor_documentos', true); } }),
     tabla({ leyenda: `Proveedores por valor (${T.nombre})`, columnas: colsProv, filas: rk, resumenMovil: 5, etiquetaFila: (r) => `Ver documentos de ${r.nombre}`,
       alClic: (r) => {
         const ks = new Set(r.items.map((x) => x.docK));
@@ -312,6 +317,8 @@ export function render(raiz, ctx) {
     { id: 'valor', titulo: T.netas, tipo: 'moneda', destacada: true }, { id: 'part', titulo: 'Participación', tipo: 'pct', barra: true }, { id: 'clase', titulo: 'Clase', insignia: 'abc' }];
   raiz.appendChild(tarjeta(`${T.titulo} por referencia`, opc({ id: 'sec-referencias',
     nota: 'La referencia puede ser un código de artículo (mercancía, materias primas, empaque) o una cuenta contable (gastos, servicios, activos). Las unidades se muestran por referencia y no se suman entre referencias, porque el archivo no informa la unidad de medida.' }),
+  graficoRanking({ id: `${pre}-referencias`, titulo: `${T.netas} por referencia`, filas: rkR, etiqueta: (r) => `${r.id} · ${r.nombre}`, color: esGastos ? COLORES.gastos : COLORES.compras, ejeX: 'Referencia', nombreResto: 'Demás referencias', serie: T.netas,
+    alClic: (r) => det(`${T.titulo} de ${r.id}`, `Σ valor sin IVA de las líneas de la referencia ${r.id} en el período y filtros activos`, r.items, 'referencia') }),
   tabla({ leyenda: `${T.titulo} por referencia`, columnas: colsRef, filas: rkR, resumenMovil: 5, etiquetaFila: (r) => `Ver líneas de la referencia ${r.id}: ${r.nombre}`,
     alClic: (r) => det(`${T.titulo} de ${r.id}`, `Σ valor sin IVA de las líneas de la referencia ${r.id} en el período y filtros activos`, r.items, 'referencia'),
     alDescargar: descargar(`${pre}_referencias`, `${T.titulo} por referencia`, (filas) => [

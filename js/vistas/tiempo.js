@@ -38,7 +38,7 @@ function evolucion(raiz, ctx) {
   const cc = consultarCompras(m, f, { todos: true });
   const sv = cv.disponible ? serieMensual(cv.items, meses, m.cobertura.ventas) : null;
 
-  raiz.appendChild(tarjeta('Ventas netas por mes', sv ? grafico({ titulo: 'Ventas netas sin IVA', etiquetas: et, series: [{ nombre: 'Ventas netas', datos: sv.map((x) => x.valor), color: COLORES.ventas }],
+  raiz.appendChild(tarjeta('Ventas netas por mes', sv ? grafico({ id: 'tiempo-ventas', titulo: 'Ventas netas sin IVA', etiquetas: et, series: [{ nombre: 'Ventas netas', datos: sv.map((x) => x.valor), color: COLORES.ventas }],
     alClic: (i) => ctx.irA('ventas', { filtros: { anio: meses[i].slice(0, 4), mes: meses[i].slice(5), desde: '', hasta: '' } }), nota: leyendaCobertura(sv) || null }) : avisoCaja(cv.motivo, 'info')));
   // Compras (de inventario) y gastos apilados, según el grupo de la serie del documento.
   const COLOR_GRUPO = { compras: COLORES.compras, gastos: COLORES.gastos, sin_grupo: COLORES.neutro };
@@ -49,7 +49,7 @@ function evolucion(raiz, ctx) {
   const notaC = leyendas.every(([, l]) => l === leyendas[0][1]) ? leyendas[0][1] || null
     : leyendas.filter(([, l]) => l).map(([g, l]) => `${textosGrupo(g).titulo} — ${l}`).join(' ');
   const TG = textosGrupo(f.grupo);
-  raiz.appendChild(tarjeta(`${TG.netas} por mes`, grafico({ titulo: `${TG.netas} sin IVA`, etiquetas: et, series: seriesC, apilado: seriesC.length > 1,
+  raiz.appendChild(tarjeta(`${TG.netas} por mes`, grafico({ id: 'tiempo-compras', titulo: `${TG.netas} sin IVA`, etiquetas: et, series: seriesC, apilado: seriesC.length > 1,
     alClic: (i, ds) => ctx.irA(ctx.vistaDeGrupo(seriesC[ds]?.grupo || f.grupo), { filtros: { anio: meses[i].slice(0, 4), mes: meses[i].slice(5), desde: '', hasta: '' } }), nota: notaC })));
 
   const ext = consultarBancos(m, f);
@@ -61,7 +61,8 @@ function evolucion(raiz, ctx) {
       nombre: cId, tipo: 'line', color: COLORES.bancosSerie[i % COLORES.bancosSerie.length],
       datos: meses.map((ym) => ext.filter((e) => e.cuentaId === cId && e.ym === ym).sort((a, b) => b.hasta.localeCompare(a.hasta))[0]?.saldoFinal ?? null),
     }));
-    raiz.appendChild(tarjeta('Saldos bancarios de cierre por mes', grafico({ titulo: 'Saldo final del último extracto de cada mes', etiquetas: et, series,
+    raiz.appendChild(tarjeta('Saldos bancarios de cierre por mes', grafico({ id: 'tiempo-bancos', titulo: 'Saldo final del último extracto de cada mes', etiquetas: et, series,
+      torta: false, motivoTorta: 'La torta no aplica: los saldos de cierre de meses distintos no se suman (no son partes de un total). Use «Líneas con puntos» o «Barras».',
       nota: 'Saldo final del extracto con corte en cada mes, por cuenta. Meses sin extracto quedan vacíos. No es un saldo acumulado.' })));
   }
 }

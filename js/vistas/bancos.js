@@ -29,10 +29,15 @@ export function render(raiz, ctx) {
       sub: cierre.total !== null ? textoCuentasSinCorte(cierre) : null,
       ayuda: 'Suma del último saldo final de cada cuenta, solo cuando todas tienen la misma fecha de corte.',
       alClic: () => ctx.detalle({ titulo: 'Saldos al cierre por cuenta', formula: 'Último extracto de cada cuenta con corte en o antes del fin del período', columnas: COLS_EXTRACTOS, filas: cierre.cuentas, nombre: 'saldos_cierre' }) }),
-    kpi({ titulo: 'Cuentas con extracto', valor: cierre.cuentas.length, tipo: 'numero' }),
-    kpi({ titulo: 'Extractos en el período', valor: ext.length, tipo: 'numero' })));
+    kpi({ titulo: 'Cuentas con extracto', valor: cierre.cuentas.length, tipo: 'numero', icono: 'bancos' }),
+    kpi({ titulo: 'Extractos en el período', valor: ext.length, tipo: 'numero', icono: 'historial' })));
 
   raiz.appendChild(tarjeta('Saldo al cierre por cuenta', opc({ id: 'sec-cierre', nota: 'Último saldo final disponible de cada cuenta con corte en o antes del fin del período seleccionado. Se muestra la fecha de corte de cada saldo.' }),
+    cierre.cuentas.length ? grafico({ id: 'bancos-cierre', titulo: 'Saldo final por cuenta', ejeX: 'Cuenta', horizontal: true, alto: Math.min(260, 70 + cierre.cuentas.length * 26),
+      etiquetas: cierre.cuentas.map((x) => (cierre.mismaFecha ? x.cuentaId : `${x.cuentaId} · ${fecha(x.hasta)}`)),
+      series: [{ nombre: 'Saldo final', datos: cierre.cuentas.map((x) => x.saldoFinal), color: cierre.cuentas.map((x, i) => COLORES.bancosSerie[i % COLORES.bancosSerie.length]) }],
+      torta: cierre.mismaFecha, motivoTorta: `La torta no aplica: las cuentas tienen cortes en fechas distintas (${cierre.fechas.map(fecha).join(', ')}) y esos saldos no se suman.`,
+      alClic: (i) => ctx.registro(cierre.cuentas[i]) }) : null,
     tabla({ buscar: false, columnas: COLS_EXTRACTOS, filas: cierre.cuentas, totales: false, alClic: (x) => ctx.registro(x), leyenda: 'Saldo al cierre por cuenta' })));
 
   // ---- Evolución por cuenta
@@ -43,7 +48,8 @@ export function render(raiz, ctx) {
       nombre: cId, color: COLORES.bancosSerie[i % COLORES.bancosSerie.length], tipo: 'line',
       datos: cortes.map((d) => ext.find((e) => e.cuentaId === cId && e.hasta === d)?.saldoFinal ?? null),
     }));
-    raiz.appendChild(tarjeta('Evolución de saldos de cierre', grafico({ titulo: 'Saldo final por fecha de corte y cuenta', etiquetas: cortes.map(fecha), series,
+    raiz.appendChild(tarjeta('Evolución de saldos de cierre', grafico({ id: 'bancos-evolucion', titulo: 'Saldo final por fecha de corte y cuenta', etiquetas: cortes.map(fecha), series, ejeX: 'Fecha de corte',
+      torta: false, motivoTorta: 'La torta no aplica: son saldos de cuentas en fechas de corte distintas, que no se suman entre sí. Use «Líneas con puntos» o «Barras».',
       nota: 'Cada punto es el saldo final de un extracto en su fecha de corte. Los períodos sin extracto se dejan vacíos (no se completan con cero).' })));
   }
 
@@ -58,6 +64,9 @@ export function render(raiz, ctx) {
     return { cuenta: cId, desde: pri.desde, saldoInicial: pri.saldoInicial, hasta: ult.hasta, saldoFinal: ult.saldoFinal, variacion: ult.saldoFinal - pri.saldoInicial, extractos: l.length };
   });
   raiz.appendChild(tarjeta('Variación del saldo por cuenta en el período', opc({ nota: 'Saldo inicial del primer extracto y saldo final del último extracto de cada cuenta dentro del período. Es una diferencia de saldos, no un resultado.' }),
+    filasComp.length ? grafico({ id: 'bancos-variacion', titulo: 'Variación del saldo por cuenta (saldo final − saldo inicial)', ejeX: 'Cuenta', horizontal: true, alto: Math.min(260, 70 + filasComp.length * 26),
+      etiquetas: filasComp.map((x) => x.cuenta), series: [{ nombre: 'Variación del saldo', datos: filasComp.map((x) => x.variacion), color: filasComp.map((x) => (x.variacion < 0 ? COLORES.nc : COLORES.bancos)) }],
+      torta: false, motivoTorta: 'La torta no aplica: una variación de saldo no es parte de un total (puede ser positiva o negativa y cada cuenta tiene su propio período). Use «Barras» o «Líneas con puntos».' }) : null,
     tabla({ buscar: false, totales: false, columnas: [{ id: 'cuenta', titulo: 'Cuenta' }, { id: 'desde', titulo: 'Desde', tipo: 'fecha' }, { id: 'saldoInicial', titulo: 'Saldo inicial', tipo: 'moneda' },
       { id: 'hasta', titulo: 'Hasta', tipo: 'fecha' }, { id: 'saldoFinal', titulo: 'Saldo final', tipo: 'moneda' }, { id: 'variacion', titulo: 'Variación', tipo: 'moneda', signo: true }, { id: 'extractos', titulo: 'Extractos', tipo: 'numero' }],
     filas: filasComp })));

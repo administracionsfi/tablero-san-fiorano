@@ -6,7 +6,7 @@ import { fecha, moneda, numero } from '../util/formato.js';
 import { kpi, tarjeta, opc, vacio, tabla, avisoCaja } from '../ui/componentes.js';
 import { grafico, colorCategoria } from '../ui/graficos.js';
 import { consultarInventario, rangoFiltro } from '../modelo/consultas.js';
-import { COLS_INVENTARIO } from './comunes.js';
+import { COLS_INVENTARIO, graficoRanking } from './comunes.js';
 
 const BASE = 'Existencias y valoración tal como las informa el archivo de inventario a la fecha de corte. La valoración no es costo de ventas y no se usa para calcular márgenes. La línea se asigna con el catálogo maestro (Configuración → Línea por referencia).';
 const sumaValoracion = (items) => {
@@ -54,7 +54,7 @@ export function render(raiz, ctx) {
       sub: `${almacenes.length === 1 ? `Almacén ${almacenes[0]}` : `${almacenes.length} almacenes`}${filtrado ? ' · con los filtros de línea o producto' : ''}`,
       ayuda: 'Suma de la columna de valoración del archivo de inventario para las referencias del corte. No es costo de ventas.',
       alClic: () => detalle('Valoración del inventario', items, `Σ valoración de las referencias del corte del ${fecha(q.corte)}`) }),
-    kpi({ titulo: 'Referencias en el corte', valor: items.length, tipo: 'numero', sub: `${numero(conExistencia.length)} con existencia positiva`,
+    kpi({ titulo: 'Referencias en el corte', valor: items.length, tipo: 'numero', icono: 'inventario', sub: `${numero(conExistencia.length)} con existencia positiva`,
       alClic: () => detalle('Referencias en el corte', items, `Referencias del corte del ${fecha(q.corte)}`) }),
     kpi({ titulo: 'Referencias con existencia negativa', valor: negativos.length, tipo: 'numero', color: negativos.length ? 'alerta' : 'neutro',
       ayuda: 'Existencias menores que cero en el archivo. Se muestran tal como vienen; conviene revisarlas en el sistema de inventario.',
@@ -91,13 +91,15 @@ export function render(raiz, ctx) {
   raiz.appendChild(tarjeta('Valoración por línea', opc({ id: 'sec-lineas', nota: `Pulse una línea para ver sus referencias. Las existencias se suman dentro de una línea solo si todas sus referencias informan la misma unidad de medida${conUnidad ? '.' : '; este archivo no la informa, por eso aquí se muestran solo por referencia.'}`,
     acciones: h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: () => ctx.descargar({ nombre: nombreDescarga, extra, hojas: [
       { nombre: 'Por línea', columnas: colsLinea, filas: porLinea }, { nombre: 'Referencias', columnas: COLS_INVENTARIO, filas: items }] }) }, 'Descargar Excel') }),
-    porLinea.some((r) => r.valoracion !== null) ? grafico({ titulo: `Valoración por línea al ${fecha(q.corte)}`, etiquetas: porLinea.map((r) => r.linea), horizontal: true, alto: 60 + porLinea.length * 34,
+    porLinea.some((r) => r.valoracion !== null) ? grafico({ id: 'inventario-lineas', ejeX: 'Línea', titulo: `Valoración por línea al ${fecha(q.corte)}`, etiquetas: porLinea.map((r) => r.linea), horizontal: true, alto: 60 + porLinea.length * 34,
       series: [{ nombre: 'Valoración', datos: porLinea.map((r) => r.valoracion), color: porLinea.map((r, i) => colorCategoria(r.linea, i)) }],
       alClic: (i) => abrirLinea(porLinea[i]) }) : null,
     tabla({ buscar: false, columnas: colsLinea, filas: porLinea, alClic: abrirLinea, leyenda: 'Valoración por línea' })));
 
   // ---- Referencias
   raiz.appendChild(tarjeta('Existencias por referencia', opc({ id: 'sec-referencias', nota: 'Existencia y valoración de cada referencia en el corte. «Valoración ÷ existencia» es un promedio calculado, solo para referencias con existencia positiva.' }),
+    graficoRanking({ id: 'inventario-referencias', titulo: `Valoración por referencia al ${fecha(q.corte)}`, filas: items, valor: (x) => x.valoracion, etiqueta: (x) => `${x.referencia} · ${x.descripcion}`,
+      colorDe: (x) => colorCategoria(x.linea, 0), ejeX: 'Referencia', nombreResto: 'Demás referencias', serie: 'Valoración', alClic: (x) => ctx.registro(x) }),
     tabla({ columnas: COLS_INVENTARIO, filas: items, porPagina: 20, ordenInicial: { id: 'valoracion', dir: 'desc' }, resumenMovil: 8, ocultarVacias: true, alClic: (x) => ctx.registro(x), leyenda: 'Existencias por referencia',
       alDescargar: (visibles, { busqueda }) => ctx.descargar({ nombre: nombreDescarga, extra: [...extra, ['Búsqueda', busqueda || 'Ninguna'], ['Registros', String(visibles.length)]], hojas: [{ nombre: 'Referencias', columnas: COLS_INVENTARIO, filas: visibles }] }) })));
 
@@ -106,7 +108,7 @@ export function render(raiz, ctx) {
     const lineas = [...new Set(q.cortes.flatMap((c) => q.porCorte(c).map((x) => x.linea)))];
     const series = lineas.map((l, i) => ({ nombre: l, color: colorCategoria(l, i), pila: 'a',
       datos: q.cortes.map((c) => sumaValoracion(q.porCorte(c).filter((x) => x.linea === l))) }));
-    raiz.appendChild(tarjeta('Valoración por fecha de corte', grafico({ titulo: 'Valoración del inventario en cada corte', etiquetas: q.cortes.map(fecha), series, apilado: true,
+    raiz.appendChild(tarjeta('Valoración por fecha de corte', grafico({ id: 'inventario-cortes', titulo: 'Valoración del inventario en cada corte', etiquetas: q.cortes.map(fecha), series, apilado: true, tortaUltimo: true,
       nota: 'Cada barra es un inventario cargado. Las fechas sin inventario no se completan.' })));
   }
 

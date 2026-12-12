@@ -129,7 +129,8 @@ function comparar(raiz, ctx, A, B, titulo, controles) {
   h('p', { class: 'nota' }, 'Variación = A − B. Variación % = (A − B) ÷ |B|. Si B es cero o no tiene datos, se explica en lugar de mostrar un porcentaje. Las notas crédito y ajustes se comparan por su magnitud.')));
 
   if (vA && vB) {
-    raiz.appendChild(tarjeta('Ventas y compras netas', grafico({ titulo: 'Período A vs período B', etiquetas: ['Ventas netas', 'Compras netas'], series: [
+    raiz.appendChild(tarjeta('Ventas y compras netas', grafico({ id: 'comparar-ab', ejeX: 'Indicador', titulo: 'Período A vs período B', etiquetas: ['Ventas netas', 'Compras netas'],
+      torta: false, motivoTorta: 'La torta no aplica: ventas y compras son indicadores distintos y los dos períodos no son partes de un mismo total. Use «Barras» o «Líneas con puntos».', series: [
       { nombre: 'Período A', datos: [filas.find((x) => x.metrica === 'Ventas netas sin IVA').a, filas.find((x) => x.metrica === 'Compras netas sin IVA').a], color: COLORES.ventas },
       { nombre: 'Período B', datos: [filas.find((x) => x.metrica === 'Ventas netas sin IVA').b, filas.find((x) => x.metrica === 'Compras netas sin IVA').b], color: COLORES.comprasAnt }] })));
   }

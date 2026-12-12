@@ -1,12 +1,16 @@
 // Gráficos (Chart.js) con tabla accesible equivalente. Colores fijos por métrica.
-import { h, limpiar } from '../util/dom.js';
+// Cada gráfico tiene un selector Torta / Barras / Líneas con puntos: las tres vistas usan la misma métrica, agrupación
+// y datos; cambiar de vista no recalcula nada ni toca los filtros (la elección se recuerda en este navegador).
+import { h, limpiar, guardarPreferencia, leerPreferencia } from '../util/dom.js';
 import { monedaCorta, moneda, pct } from '../util/formato.js';
 import { formatear, esMovil } from './componentes.js';
 
+// Colores de las métricas (diseño «Claro y compacto»): los mismos de las tarjetas. Ventas rojo corporativo, compras
+// vino, gastos rosado, bancos vino muy oscuro, devoluciones y notas crédito carmesí.
 export const COLORES = {
-  ventas: '#DE2826', ventasAnt: '#F0A3A1', nc: '#E85677', compras: '#4B4B4B', comprasAnt: '#B5B5B5',
-  gastos: '#4F7A94', gastosAnt: '#A9C1CF', neutro: '#B5B5B5',
-  ajustes: '#9A9A9A', bancos: '#811826', bancosSerie: ['#811826', '#DE2826', '#3D1B1A', '#E85677', '#6E6E6E', '#A81C2E'],
+  ventas: '#DE2826', ventasAnt: '#F0A3A1', nc: '#A81C2E', compras: '#811826', comprasAnt: '#C9959C',
+  gastos: '#E85677', gastosAnt: '#F5BCC9', neutro: '#B5B5B5',
+  ajustes: '#9A9A9A', bancos: '#3D1B1A', bancosSerie: ['#3D1B1A', '#DE2826', '#811826', '#E85677', '#6E6E6E', '#A81C2E'],
 };
 // Categorías de compra: tonos bien diferenciados, en el orden de ORDEN_CATEGORIAS (es el orden de apilado).
 // Validada (04/12/2026, método OKLab de la guía de visualización): las categorías vecinas en las pilas reales
@@ -68,70 +72,294 @@ function pluginTotales(fmt) {
   };
 }
 
+// ---------------- Selector de tipo: Torta / Barras / Líneas con puntos ----------------
+const TIPOS = [{ id: 'torta', nombre: 'Torta' }, { id: 'barras', nombre: 'Barras' }, { id: 'lineas', nombre: 'Líneas con puntos' }];
+const MAX_PORCIONES = 7; // con más elementos, la torta agrupa los menores en «Otros»
+const COLOR_OTROS = '#B5B5B5';
+const RE_TIEMPO = /^((ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)\b|\d{2}\/\d{2}\/\d{4}$|\d{4}(-\d{2})?$)/i;
+const CLAVE_TIPOS = 'tipos_grafico';
+const claveDe = (id, titulo) => id || String(titulo || '').replace(/[\d.,$%–—-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 70);
+
+// Porciones de la torta a partir de las mismas series del gráfico (no se recalcula nada):
+//  - pila de varias series (por ejemplo, compras y gastos por mes): una porción por serie, con su total del período;
+//  - una sola serie: una porción por etiqueta (mes, línea, canal…);
+//  - varias series sin apilar: se elige la serie y se reparte por etiqueta;
+//  - tortaUltimo (saldos o existencias en fechas distintas, que no se suman): reparto en la última fecha con datos.
+// Devuelve { motivo } cuando la torta no es una representación válida.
+export function datosTorta({ etiquetas, series, apilado = false, tipoValor = 'moneda', torta = true, motivoTorta = null, tortaUltimo = false, resto = null }, serieSel = 0) {
+  if (torta === false) return { motivo: motivoTorta || 'La torta no aplica: este gráfico compara indicadores distintos, que no son partes de un mismo total.' };
+  if (!['moneda', 'numero'].includes(tipoValor)) return { motivo: 'La torta necesita importes o cantidades que sumen un total; este gráfico muestra otro tipo de valor.' };
+  const barras = series.filter((s) => s.tipo !== 'line');
+  const principales = barras.length ? barras : series;
+  const referencias = barras.length ? series.filter((s) => s.tipo === 'line') : [];
+  const notas = [];
+  if (referencias.length) notas.push(`No incluye ${referencias.map((s) => `«${s.nombre}»`).join(', ')}, que es una referencia de comparación.`);
+  const colorDe = (s, i) => (Array.isArray(s.color) ? s.color[i] : s.color);
+  let porciones;
+  if (tortaUltimo) {
+    let i = etiquetas.length - 1;
+    while (i >= 0 && !principales.some((s) => typeof s.datos[i] === 'number')) i--;
+    if (i < 0) return { motivo: 'No hay datos para repartir.' };
+    porciones = principales.map((s) => ({ nombre: s.nombre, valor: s.datos[i], color: colorDe(s, i), ref: { i, ds: series.indexOf(s) } }));
+    notas.push(`Reparto en ${etiquetas[i]}: los valores de fechas distintas no se suman.`);
+  } else if (principales.length > 1 && apilado) {
+    porciones = principales.map((s) => {
+      const nums = s.datos.filter((v) => typeof v === 'number');
+      return { nombre: s.nombre, valor: nums.length ? nums.reduce((a, v) => a + v, 0) : null, color: colorDe(s, 0), ref: { ds: series.indexOf(s) } };
+    });
+    notas.push('Cada porción es el total del período de una de las series.');
+  } else {
+    const s = principales[serieSel] || principales[0];
+    // Color de cada porción: el de su categoría si lo tiene; si no, la paleta de marca sin repetir tonos.
+    const usados = new Set();
+    porciones = etiquetas.map((e, i) => {
+      let color = Array.isArray(s.color) ? s.color[i] : PALETA_CATEGORIAS[e];
+      if (!color) {
+        let k = i;
+        while (usados.has(PALETA_GENERAL[k % PALETA_GENERAL.length]) && k < i + PALETA_GENERAL.length) k++;
+        color = PALETA_GENERAL[k % PALETA_GENERAL.length];
+      }
+      usados.add(color);
+      return { nombre: e, valor: s.datos[i], color, ref: { i, ds: series.indexOf(s) } };
+    });
+    if (principales.length > 1) notas.push(`Serie: ${s.nombre}.`);
+    // Ranking (los N principales): el resto entra como una porción más para que la torta represente el total completo.
+    if (resto && typeof resto.valor === 'number' && resto.valor !== 0) {
+      porciones.push({ nombre: resto.nombre, valor: resto.valor, color: COLOR_OTROS, ref: {}, otros: [] });
+      notas.push(`«${resto.nombre}» suma los demás elementos, para que la torta muestre el total completo.`);
+    }
+  }
+  const sinDato = porciones.filter((p) => typeof p.valor !== 'number');
+  porciones = porciones.filter((p) => typeof p.valor === 'number' && p.valor !== 0);
+  if (sinDato.length) notas.push(`${sinDato.length === 1 ? 'Un elemento sin datos no se incluye' : `${sinDato.length} elementos sin datos no se incluyen`} (sin datos no es cero).`);
+  if (!porciones.length) return { motivo: 'No hay valores distintos de cero para repartir en una torta.' };
+  const hayPos = porciones.some((p) => p.valor > 0);
+  const hayNeg = porciones.some((p) => p.valor < 0);
+  if (hayPos && hayNeg) return { motivo: 'La torta no aplica: hay valores positivos y negativos, que no son partes de un mismo total. Use «Barras» o «Líneas con puntos».' };
+  if (hayNeg) {
+    porciones = porciones.map((p) => ({ ...p, valor: -p.valor }));
+    notas.push('Todos los valores son negativos: la torta muestra su magnitud (sin signo); la tabla y el detalle conservan el signo original.');
+  }
+  if (porciones.length > MAX_PORCIONES) {
+    const orden = [...porciones].sort((a, b) => b.valor - a.valor);
+    const resto = orden.slice(MAX_PORCIONES - 1);
+    porciones = [...orden.slice(0, MAX_PORCIONES - 1), { nombre: `Otros (${resto.length})`, valor: resto.reduce((a, p) => a + p.valor, 0), color: COLOR_OTROS, otros: resto }];
+    notas.push(`«Otros» agrupa ${resto.length} elementos menores y conserva el total; pulse esa porción o «Ver tabla» para consultarlos uno a uno.`);
+  }
+  const total = porciones.reduce((a, p) => a + p.valor, 0);
+  return { porciones, total, signo: hayNeg ? -1 : 1, nota: notas.join(' ') };
+}
+
 // tituloVisible: false cuando la tarjeta ya lleva el mismo título (el del gráfico queda para lectores de pantalla).
-// totales: escribe el total de cada columna apilada (solo en computador; en celular no cabe).
-export function grafico({ titulo, etiquetas, series, tipoValor = 'moneda', horizontal = false, apilado = false, alto = 280, alClic = null, nota = null, etiquetasTabla = null, tituloVisible = true, totales = false }) {
-  const lienzo = h('canvas', { role: 'img', 'aria-label': `${titulo}. Use el botón «Ver tabla» para consultar los datos.` });
-  const zona = h('div', { class: 'grafico-zona', style: `height:${alto}px` }, lienzo);
+// totales: escribe el total de cada columna apilada (solo en barras y en computador; en celular no cabe).
+// id: clave con la que se recuerda el tipo elegido (por defecto, el título sin cifras).
+// tipoInicial: 'barras' | 'lineas' | 'torta' (por defecto, barras; líneas si todas las series son líneas).
+// torta / motivoTorta: torta: false cuando las categorías no son partes de un mismo total (se explica con motivoTorta).
+// tortaUltimo: la torta reparte la última fecha con datos (saldos o existencias, que no se suman entre fechas).
+// ejeX: nombre del eje horizontal en «Líneas con puntos» cuando las etiquetas son categorías (línea, canal…).
+export function grafico({ titulo, etiquetas, series, tipoValor = 'moneda', horizontal = false, apilado = false, alto = 240, alClic = null, nota = null, etiquetasTabla = null,
+  tituloVisible = true, totales = false, id = null, tipoInicial = null, torta = true, motivoTorta = null, tortaUltimo = false, ejeX = null, resto = null, serieTortaInicial = 0 }) {
+  const clave = claveDe(id, titulo);
+  const soloLineas = series.length > 0 && series.every((s) => s.tipo === 'line');
+  const hayBarras = series.some((s) => s.tipo !== 'line');
+  const temporal = etiquetas.length > 0 && etiquetas.every((e) => RE_TIEMPO.test(String(e).trim()));
+  const elegido = (leerPreferencia(CLAVE_TIPOS, {}) || {})[clave];
+  let tipo = TIPOS.some((t) => t.id === elegido) ? elegido : tipoInicial || (soloLineas ? 'lineas' : 'barras');
+  // Varias series sin apilar (ni último corte): la torta reparte una serie a la vez.
+  const principales = hayBarras ? series.filter((s) => s.tipo !== 'line') : series;
+  // Serie que reparte la torta cuando hay varias sin apilar (p. ej. años): serieTortaInicial = la más reciente.
+  let serieTorta = serieTortaInicial;
+
+  const lienzo = h('canvas', { role: 'img' });
+  const zona = h('div', { class: 'grafico-zona' }, lienzo);
+  const motivoEl = h('p', { class: 'grafico-motivo', role: 'note', hidden: true });
+  const notaTipo = h('p', { class: 'nota grafico-nota-tipo', hidden: true });
   const zonaTabla = h('div', { class: 'grafico-tabla', hidden: true });
-  const boton = h('button', { type: 'button', class: 'btn-enlace', 'aria-expanded': 'false' }, 'Ver tabla');
-  boton.addEventListener('click', () => {
-    const abierto = zonaTabla.hidden;
-    zonaTabla.hidden = !abierto; zona.hidden = abierto;
-    boton.textContent = abierto ? 'Ver gráfico' : 'Ver tabla';
-    boton.setAttribute('aria-expanded', String(abierto));
-    if (abierto && !zonaTabla.firstChild) zonaTabla.appendChild(tablaDeGrafico(etiquetasTabla || etiquetas, series, tipoValor));
-  });
+  const boton = h('button', { type: 'button', class: 'btn-enlace grafico-ver-tabla', 'aria-expanded': 'false' }, 'Ver tabla');
+  const mostrarTabla = (abrir) => {
+    zonaTabla.hidden = !abrir;
+    zona.hidden = abrir || (tipo === 'torta' && !motivoEl.hidden);
+    boton.textContent = abrir ? 'Ver gráfico' : 'Ver tabla';
+    boton.setAttribute('aria-expanded', String(abrir));
+    if (abrir && !zonaTabla.firstChild) zonaTabla.appendChild(tablaDeGrafico(etiquetasTabla || etiquetas, series, tipoValor));
+  };
+  boton.addEventListener('click', () => mostrarTabla(zonaTabla.hidden));
+
+  const selSerie = principales.length > 1 && !apilado && !tortaUltimo && torta !== false
+    ? h('label', { class: 'grafico-serie', hidden: true }, h('span', null, 'Serie de la torta: '),
+      h('select', { class: 'campo campo-peq', onchange: (e) => { serieTorta = +e.target.value; dibujar(); } },
+        principales.map((s, i) => h('option', { value: String(i), selected: i === serieTorta || null }, s.nombre))))
+    : null;
+
+  const botones = TIPOS.map((t) => h('button', { type: 'button', class: 'grafico-tipo', dataset: { tipo: t.id }, 'aria-pressed': String(t.id === tipo), onclick: () => cambiar(t.id) }, t.nombre));
+  const controles = h('div', { class: 'grafico-controles' },
+    h('div', { class: 'grafico-tipos', role: 'group', 'aria-label': `Tipo de gráfica: ${titulo}` }, botones), boton);
+
   const fmt = (v) => (tipoValor === 'moneda' ? monedaCorta(v) : tipoValor === 'pct' ? pct(v) : formatear(tipoValor, v));
   const fmtLargo = (v) => (tipoValor === 'moneda' ? moneda(v) : fmt(v));
   const bloque = h('figure', { class: 'grafico' },
-    h('figcaption', { class: `grafico-cab${tituloVisible ? '' : ' grafico-cab-sin-titulo'}` }, h('span', { class: `grafico-titulo${tituloVisible ? '' : ' sr-only'}` }, titulo), boton),
-    zona, zonaTabla, nota ? h('p', { class: 'nota' }, nota) : null);
+    h('figcaption', { class: `grafico-cab${tituloVisible ? '' : ' grafico-cab-sin-titulo'}` }, h('span', { class: `grafico-titulo${tituloVisible ? '' : ' sr-only'}` }, titulo), controles),
+    selSerie, zona, motivoEl, zonaTabla, notaTipo, nota ? h('p', { class: 'nota' }, nota) : null);
 
-  requestAnimationFrame(() => {
+  // Porcentaje sobre el total en la información emergente de barras y líneas: solo con una serie sumable, sin signos mezclados.
+  const unaSerie = principales.length === 1 && torta !== false && !tortaUltimo && ['moneda', 'numero'].includes(tipoValor);
+  const numsUna = unaSerie ? principales[0].datos.filter((v) => typeof v === 'number') : [];
+  const totalUna = numsUna.length && numsUna.every((v) => v >= 0) ? numsUna.reduce((a, v) => a + v, 0) : null;
+  const conPct = (v) => (totalUna && typeof v === 'number' ? ` (${pct(v / totalUna)} del total)` : '');
+
+  let ch = null;
+  function cambiar(t) {
+    if (t === tipo) return;
+    tipo = t;
+    const pref = leerPreferencia(CLAVE_TIPOS, {}) || {};
+    pref[clave] = t;
+    guardarPreferencia(CLAVE_TIPOS, pref);
+    for (const b of botones) b.setAttribute('aria-pressed', String(b.dataset.tipo === tipo));
+    if (!zonaTabla.hidden) mostrarTabla(false);
+    dibujar();
+  }
+
+  function dibujar() {
+    if (ch) { activos.delete(ch); ch.destroy(); ch = null; }
     if (!window.Chart || !lienzo.isConnected) return;
-    // Celular: etiquetas del eje sin rotar (se omiten las que no caben) y leyenda más compacta.
     const movil = esMovil();
     const fuenteEje = movil ? { ...fuente, size: 10 } : fuente;
-    const conTotales = totales && apilado && !horizontal && !movil;
-    // En columnas apiladas, una línea blanca de 2 px separa los segmentos (ayuda a distinguir colores vecinos).
-    const separacion = (s) => (apilado && s.tipo !== 'line' ? { borderColor: '#FFFFFF', borderWidth: horizontal ? { right: 2 } : { top: 2 } } : null);
-    const ch = new window.Chart(lienzo, {
-      type: 'bar',
-      plugins: conTotales ? [pluginTotales(fmt)] : [],
-      data: {
-        labels: etiquetas,
-        datasets: series.map((s) => ({
-          label: s.nombre, data: s.datos, type: s.tipo || 'bar', backgroundColor: s.color, borderColor: s.color,
-          borderWidth: s.tipo === 'line' ? 2 : 0, pointRadius: s.tipo === 'line' ? 3 : 0, spanGaps: false, stack: s.pila,
-          borderRadius: s.tipo === 'line' ? 0 : 3, maxBarThickness: 42, order: s.tipo === 'line' ? 0 : 1,
-          ...separacion(s),
-        })),
-      },
-      options: {
-        indexAxis: horizontal ? 'y' : 'x', responsive: true, maintainAspectRatio: false, animation: false,
-        layout: conTotales ? { padding: { top: 16 } } : undefined,
-        interaction: { mode: 'index', intersect: false },
-        plugins: {
-          legend: { display: series.length > 1, position: 'bottom', labels: { font: fuenteEje, boxWidth: movil ? 8 : 12, padding: movil ? 6 : 10, usePointStyle: true } },
-          tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${c.raw === null ? 'Sin datos' : fmtLargo(c.raw)}` } },
+    // Categorías largas (clientes, productos): se acortan en el eje; el nombre completo va en la ventana emergente y en la tabla.
+    const largo = movil ? 18 : 30;
+    const corta = function (v) { const t = String(this.getLabelForValue(v)); return t.length > largo ? `${t.slice(0, largo - 1)}…` : t; };
+    const nombreTipo = TIPOS.find((t) => t.id === tipo).nombre.toLowerCase();
+    lienzo.setAttribute('aria-label', `${titulo} (gráfico de ${nombreTipo}). Use el botón «Ver tabla» para consultar los datos.`);
+    motivoEl.hidden = true;
+    notaTipo.hidden = true;
+    if (selSerie) selSerie.hidden = tipo !== 'torta';
+    zona.hidden = !zonaTabla.hidden;
+    const leyenda = { font: fuenteEje, boxWidth: movil ? 8 : 12, padding: movil ? 6 : 10, usePointStyle: true };
+    let config;
+
+    if (tipo === 'torta') {
+      const d = datosTorta({ etiquetas, series, apilado, tipoValor, torta, motivoTorta, tortaUltimo, resto }, serieTorta);
+      if (d.motivo) {
+        motivoEl.textContent = d.motivo;
+        motivoEl.hidden = false;
+        zona.hidden = true;
+        if (selSerie) selSerie.hidden = true;
+        return;
+      }
+      if (d.nota) { notaTipo.textContent = d.nota; notaTipo.hidden = false; }
+      zona.style.height = `${movil ? 300 : 240}px`;
+      config = {
+        type: 'pie',
+        data: {
+          labels: d.porciones.map((p) => `${p.nombre} · ${pct(p.valor / d.total)}`),
+          datasets: [{ data: d.porciones.map((p) => p.valor), backgroundColor: d.porciones.map((p) => p.color), borderColor: '#FFFFFF', borderWidth: 2, hoverOffset: 4 }],
         },
-        scales: {
-          [horizontal ? 'x' : 'y']: { stacked: apilado, ticks: { font: fuenteEje, callback: (v) => fmt(v) }, grid: { color: '#EEE9E7' } },
-          [horizontal ? 'y' : 'x']: { stacked: apilado, ticks: { font: fuenteEje, autoSkip: !horizontal, ...(movil && !horizontal ? { maxRotation: 0, autoSkipPadding: 4 } : {}) }, grid: { display: false } },
+        options: {
+          responsive: true, maintainAspectRatio: false, animation: false,
+          plugins: {
+            legend: { position: movil ? 'bottom' : 'right', labels: { ...leyenda, usePointStyle: false } },
+            tooltip: { callbacks: { label: (c) => { const p = d.porciones[c.dataIndex]; return `${p.nombre}: ${fmtLargo(d.signo * p.valor)} (${pct(p.valor / d.total)})`; } } },
+          },
+          onClick: (e, el) => {
+            if (!el.length) return;
+            const p = d.porciones[el[0].index];
+            if (p.otros) { mostrarTabla(true); return; }
+            if (alClic && p.ref.i !== undefined) alClic(p.ref.i, p.ref.ds);
+          },
+          onHover: (e, el) => {
+            const p = el.length ? d.porciones[el[0].index] : null;
+            e.native.target.style.cursor = p && (p.otros || (alClic && p.ref.i !== undefined)) ? 'pointer' : 'default';
+          },
         },
-        // Con interacción por índice, «el» trae todas las series del mes; la serie pulsada se obtiene aparte.
-        // Segundo argumento: índice de la serie bajo el puntero, o null si el clic no cayó sobre una barra o punto.
-        onClick: alClic ? (e, el, chart) => {
-          if (!el.length) return;
-          const exacto = chart.getElementsAtEventForMode(e, 'nearest', { intersect: true }, true);
-          alClic(el[0].index, exacto.length ? exacto[0].datasetIndex : null);
-        } : undefined,
-        onHover: alClic ? (e, el) => { e.native.target.style.cursor = el.length ? 'pointer' : 'default'; } : undefined,
-      },
-    });
+      };
+    } else if (tipo === 'lineas') {
+      zona.style.height = `${movil ? 240 : Math.max(220, Math.min(alto, 260))}px`;
+      const notas = [];
+      if (apilado && principales.length > 1) notas.push('En líneas, cada serie se muestra por separado (no apiladas).');
+      if (!temporal) notas.push(`Eje horizontal por categorías (${ejeX || 'sin orden temporal'}): la línea une categorías, no indica evolución en el tiempo.`);
+      if (notas.length) { notaTipo.textContent = notas.join(' '); notaTipo.hidden = false; }
+      config = {
+        type: 'line',
+        data: {
+          labels: etiquetas,
+          datasets: series.map((s) => {
+            const porCategoria = Array.isArray(s.color);
+            const linea = porCategoria ? '#6E6E6E' : s.color;
+            return {
+              label: s.nombre, data: s.datos, borderColor: linea, backgroundColor: linea,
+              pointBackgroundColor: porCategoria ? s.color : linea, pointBorderColor: '#FFFFFF', pointBorderWidth: 1.5,
+              pointRadius: movil ? 3.5 : 4, pointHoverRadius: 6, borderWidth: 2, tension: 0, spanGaps: false, fill: false,
+              borderDash: hayBarras && s.tipo === 'line' ? [5, 4] : undefined,
+            };
+          }),
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false, animation: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { display: series.length > 1, position: 'bottom', labels: leyenda },
+            tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${c.raw === null ? 'Sin datos' : `${fmtLargo(c.raw)}${conPct(c.raw)}`}` } },
+          },
+          scales: {
+            // Desde cero, como en barras: un eje recortado exagera las diferencias entre meses y entre series.
+            y: { beginAtZero: true, ticks: { font: fuenteEje, callback: (v) => fmt(v) }, grid: { color: '#EEE9E7' } },
+            x: {
+              title: temporal ? { display: false } : { display: true, text: `${ejeX || 'Categoría'} (categorías)`, font: fuenteEje, color: '#5F5F5F' },
+              ticks: { font: fuenteEje, autoSkip: temporal, ...(temporal ? {} : { callback: corta }), ...(temporal ? (movil ? { maxRotation: 0, autoSkipPadding: 4 } : {}) : { maxRotation: 50 }) },
+              grid: { display: false },
+            },
+          },
+        },
+      };
+    } else {
+      zona.style.height = `${alto}px`;
+      const conTotales = totales && apilado && !horizontal && !movil;
+      // Si todas las series son líneas (saldos), «Barras» las dibuja como barras; si se mezclan, la línea es la
+      // referencia (por ejemplo, el mismo mes del año anterior) y se conserva como línea.
+      const esLinea = (s) => !soloLineas && s.tipo === 'line';
+      // En columnas apiladas, una línea blanca de 2 px separa los segmentos (ayuda a distinguir colores vecinos).
+      const separacion = (s) => (apilado && !esLinea(s) ? { borderColor: '#FFFFFF', borderWidth: horizontal ? { right: 2 } : { top: 2 } } : null);
+      config = {
+        type: 'bar',
+        plugins: conTotales ? [pluginTotales(fmt)] : [],
+        data: {
+          labels: etiquetas,
+          datasets: series.map((s) => ({
+            label: s.nombre, data: s.datos, type: esLinea(s) ? 'line' : 'bar', backgroundColor: s.color, borderColor: s.color,
+            borderWidth: esLinea(s) ? 2 : 0, pointRadius: esLinea(s) ? 3 : 0, spanGaps: false, stack: s.pila,
+            borderRadius: esLinea(s) ? 0 : 3, maxBarThickness: 42, order: esLinea(s) ? 0 : 1,
+            ...separacion(s),
+          })),
+        },
+        options: {
+          indexAxis: horizontal ? 'y' : 'x', responsive: true, maintainAspectRatio: false, animation: false,
+          layout: conTotales ? { padding: { top: 16 } } : undefined,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { display: series.length > 1, position: 'bottom', labels: leyenda },
+            tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${c.raw === null ? 'Sin datos' : `${fmtLargo(c.raw)}${conPct(c.raw)}`}` } },
+          },
+          scales: {
+            [horizontal ? 'x' : 'y']: { stacked: apilado, ticks: { font: fuenteEje, callback: (v) => fmt(v) }, grid: { color: '#EEE9E7' } },
+            [horizontal ? 'y' : 'x']: { stacked: apilado, ticks: { font: fuenteEje, autoSkip: !horizontal, ...(temporal ? {} : { callback: corta }), ...(movil && !horizontal ? { maxRotation: 0, autoSkipPadding: 4 } : {}) }, grid: { display: false } },
+          },
+        },
+      };
+    }
+    if (tipo !== 'torta' && alClic) {
+      // Con interacción por índice, «el» trae todas las series del mes; la serie pulsada se obtiene aparte.
+      // Segundo argumento: índice de la serie bajo el puntero, o null si el clic no cayó sobre una barra o punto.
+      config.options.onClick = (e, el, chart) => {
+        if (!el.length) return;
+        const exacto = chart.getElementsAtEventForMode(e, 'nearest', { intersect: true }, true);
+        alClic(el[0].index, exacto.length ? exacto[0].datasetIndex : null);
+      };
+      config.options.onHover = (e, el) => { e.native.target.style.cursor = el.length ? 'pointer' : 'default'; };
+    }
+    ch = new window.Chart(lienzo, config);
     activos.add(ch);
-  });
+  }
+
+  requestAnimationFrame(dibujar);
   return bloque;
 }
 
