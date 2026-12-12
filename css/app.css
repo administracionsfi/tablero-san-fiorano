@@ -513,13 +513,29 @@ summary { cursor: pointer; font-weight: 600; color: var(--vino); padding: .3rem 
   .tabla-contenedor.cabe-ancho .tabla thead th:first-child { border-top-left-radius: 7px; }
   .tabla-contenedor.cabe-ancho .tabla thead th:last-child { border-top-right-radius: 7px; }
 }
-/* La marca de agua (corazón en contorno) se retiró con el diseño «Claro y compacto» (11/12/2026): el fondo es liso. */
+/* ---------- Marca de agua ----------
+   Corazón low-poly de SEN ÍNTIMO en contorno, como en la hoja membrete del manual de marca (p. 24): calcado de
+   assets/icono.png sin cambiar color (rosa de marca) ni proporciones. Opción B aprobada el 11/12/2026 y conservada,
+   a pedido de la usuaria, en el diseño «Claro y compacto»: va encima del contenido y muy tenue, fija en la esquina
+   inferior derecha y cortada por el borde. Queda debajo de la cabecera (30), la barra inferior del celular (40), las
+   ventanas (60) y los avisos (80); no recibe clics, no la leen los lectores de pantalla y no se imprime. */
+body::after {
+  content: ''; position: fixed; z-index: 25; pointer-events: none;
+  right: -6vw; bottom: -12vh; width: min(64vw, 105vh); height: calc(min(64vw, 105vh) * .9032); /* 168 / 186 */
+  background: url('../assets/corazon-lineas.svg') no-repeat center / contain;
+  opacity: .22; mix-blend-mode: multiply;
+}
+@media (max-width: 860px) {
+  body::after { right: -22vw; bottom: 44px; width: 96vw; height: calc(96vw * .9032); }
+}
 @media (forced-colors: active) {
+  body::after { display: none; }
   .kpi { border: 1px solid CanvasText; }
   .nav-lateral .nav-enlace[aria-current="page"], .nav-movil-enlace[aria-current="page"], .grafico-tipo[aria-pressed="true"] { outline: 2px solid Highlight; }
 }
 @media print {
   body { background: #fff; }
+  body::after { display: none; }
   .nav-lateral, .nav-movil, .barra-contexto .filtros, .btn-filtros-movil, .banda-modo, .tabla-barra, .tabla-pie, .indice-secciones, .grafico-controles, .meta-mas { display: none !important; }
   .tarjeta, .kpi { box-shadow: none; border: 1px solid var(--gris-3); }
   .kpi { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
