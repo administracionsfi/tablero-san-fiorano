@@ -116,6 +116,13 @@ export function detectarMapeo(encabezados, perfil) {
       if (i >= 0) { mapeo[campo.id] = i; usados.add(i); break; }
     }
   }
+  // Si un encabezado aparece una sola vez y lo tomó un campo opcional listado antes, pasa al campo obligatorio que
+  // también lo nombra. Ejemplo: el detalle de compras sin albarán trae una sola «Serie», que es la de la factura.
+  for (const campo of perfil.campos) {
+    if (!campo.req || mapeo[campo.id] !== undefined) continue;
+    const opcional = perfil.campos.find((o) => !o.req && mapeo[o.id] !== undefined && campo.sin.includes(norm[mapeo[o.id]]));
+    if (opcional) { mapeo[campo.id] = mapeo[opcional.id]; delete mapeo[opcional.id]; }
+  }
   return mapeo;
 }
 

@@ -58,7 +58,8 @@ export const PERFILES = {
       { id: 'num_alb', etiqueta: 'Número del albarán (entrada)', req: false, tipo: 'texto', sin: ['num albaran', 'numero albaran', 'albaran'] },
       { id: 'fecha', etiqueta: 'Fecha', req: true, tipo: 'fecha', sin: ['fecha', 'fecha factura', 'fecha documento'] },
       { id: 'serie', etiqueta: 'Serie de la factura', req: true, tipo: 'texto', sin: ['serie factura', 'serie', 'area de negocio'] },
-      { id: 'numero', etiqueta: 'Número de la factura', req: true, tipo: 'texto', sin: ['num factura', 'numero factura', 'factura'] },
+      // «Número Documento»: formato sin albarán (desde noviembre de 2026), con una sola serie y el número de la factura.
+      { id: 'numero', etiqueta: 'Número de la factura', req: true, tipo: 'texto', sin: ['num factura', 'numero factura', 'factura', 'numero documento', 'num documento'] },
       { id: 'codigo', etiqueta: 'Código del proveedor', req: true, tipo: 'codigo', sin: ['codigo', 'codigo proveedor', 'cod proveedor'] },
       { id: 'tercero', etiqueta: 'Proveedor', req: true, tipo: 'texto', sin: ['nombre proveedor', 'proveedor'] },
       { id: 'unidades', etiqueta: 'Unidades', req: false, tipo: 'numero', sin: ['unidades', 'uds', 'cantidad', 'cant'] },
