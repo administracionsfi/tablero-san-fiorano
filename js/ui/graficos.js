@@ -3,7 +3,8 @@
 // y datos; cambiar de vista no recalcula nada ni toca los filtros (la elección se recuerda en este navegador).
 import { h, limpiar, guardarPreferencia, leerPreferencia } from '../util/dom.js';
 import { monedaCorta, moneda, pct } from '../util/formato.js';
-import { formatear, esMovil } from './componentes.js';
+import { formatear, esMovil, abrirModal } from './componentes.js';
+import { icono } from './iconos.js';
 
 // Colores de las métricas (diseño «Claro y compacto»): los mismos de las tarjetas. Ventas rojo corporativo, compras
 // vino, gastos rosado, bancos vino muy oscuro, devoluciones y notas crédito carmesí.
@@ -29,7 +30,13 @@ const PALETA_GENERAL = ['#DE2826', '#3D1B1A', '#E85677', '#811826', '#6E6E6E', '
 export const colorCategoria = (c, i) => PALETA_CATEGORIAS[c] || PALETA_GENERAL[i % PALETA_GENERAL.length];
 
 const activos = new Set();
-export function destruirGraficos() { for (const c of activos) c.destroy(); activos.clear(); }
+// Gráfico ampliado abierto (ventana «Ampliar»). Se cierra al volver a dibujar la sección: sus datos dejan de ser los vigentes.
+let cerrarAmpliado = null;
+export function destruirGraficos() {
+  if (cerrarAmpliado) { const c = cerrarAmpliado; cerrarAmpliado = null; c(); }
+  for (const c of activos) c.destroy();
+  activos.clear();
+}
 
 const fuente = { family: "'Poppins', system-ui, sans-serif", size: 11 };
 
@@ -157,8 +164,12 @@ export function datosTorta({ etiquetas, series, apilado = false, tipoValor = 'mo
 // torta / motivoTorta: torta: false cuando las categorías no son partes de un mismo total (se explica con motivoTorta).
 // tortaUltimo: la torta reparte la última fecha con datos (saldos o existencias, que no se suman entre fechas).
 // ejeX: nombre del eje horizontal en «Líneas con puntos» cuando las etiquetas son categorías (línea, canal…).
-export function grafico({ titulo, etiquetas, series, tipoValor = 'moneda', horizontal = false, apilado = false, alto = 240, alClic = null, nota = null, etiquetasTabla = null,
-  tituloVisible = true, totales = false, id = null, tipoInicial = null, torta = true, motivoTorta = null, tortaUltimo = false, ejeX = null, resto = null, serieTortaInicial = 0 }) {
+// Todo gráfico lleva el botón «Ampliar»: abre el mismo gráfico, con los mismos datos, en una ventana grande (pantalla
+// completa en celular). ampliado y alCambiarTipo son de uso interno de esa ventana.
+export function grafico(opciones) {
+  const { titulo, etiquetas, series, tipoValor = 'moneda', horizontal = false, apilado = false, alto = 240, alClic = null, nota = null, etiquetasTabla = null,
+    tituloVisible = true, totales = false, id = null, tipoInicial = null, torta = true, motivoTorta = null, tortaUltimo = false, ejeX = null, resto = null, serieTortaInicial = 0,
+    ampliado = false, alCambiarTipo = null } = opciones;
   const clave = claveDe(id, titulo);
   const soloLineas = series.length > 0 && series.every((s) => s.tipo === 'line');
   const hayBarras = series.some((s) => s.tipo !== 'line');
@@ -192,8 +203,18 @@ export function grafico({ titulo, etiquetas, series, tipoValor = 'moneda', horiz
     : null;
 
   const botones = TIPOS.map((t) => h('button', { type: 'button', class: 'grafico-tipo', dataset: { tipo: t.id }, 'aria-pressed': String(t.id === tipo), onclick: () => cambiar(t.id) }, t.nombre));
+  // Ampliar: la ventana grande reutiliza las mismas opciones (datos, clic al detalle, notas). El tipo elegido allí
+  // también se aplica al gráfico de la sección.
+  const ampliar = () => {
+    if (cerrarAmpliado) { const c = cerrarAmpliado; cerrarAmpliado = null; c(); }
+    const grande = grafico({ ...opciones, ampliado: true, tituloVisible: false, alCambiarTipo: (t) => cambiar(t) });
+    const cerrar = abrirModal({ titulo, ancho: 'grande', contenido: h('div', { class: 'grafico-ampliado' }, grande) });
+    cerrarAmpliado = cerrar;
+  };
+  const btnAmpliar = ampliado ? null : h('button', { type: 'button', class: 'btn-enlace grafico-ampliar', 'aria-label': `Ampliar gráfico: ${titulo}`, onclick: ampliar },
+    icono('ampliar', { clase: 'icono grafico-ampliar-icono', grosor: 2 }), h('span', null, 'Ampliar'));
   const controles = h('div', { class: 'grafico-controles' },
-    h('div', { class: 'grafico-tipos', role: 'group', 'aria-label': `Tipo de gráfica: ${titulo}` }, botones), boton);
+    h('div', { class: 'grafico-tipos', role: 'group', 'aria-label': `Tipo de gráfica: ${titulo}` }, botones), boton, btnAmpliar);
 
   const fmt = (v) => (tipoValor === 'moneda' ? monedaCorta(v) : tipoValor === 'pct' ? pct(v) : formatear(tipoValor, v));
   const fmtLargo = (v) => (tipoValor === 'moneda' ? moneda(v) : fmt(v));
@@ -217,15 +238,19 @@ export function grafico({ titulo, etiquetas, series, tipoValor = 'moneda', horiz
     for (const b of botones) b.setAttribute('aria-pressed', String(b.dataset.tipo === tipo));
     if (!zonaTabla.hidden) mostrarTabla(false);
     dibujar();
+    alCambiarTipo?.(t);
   }
+
+  // Alto del gráfico ampliado: lo que deja libre la ventana (título, botones y notas), con un mínimo legible.
+  const altoAmpliado = () => Math.max(280, Math.round(window.innerHeight * (esMovil() ? 1 : 0.92)) - (esMovil() ? 250 : 270));
 
   function dibujar() {
     if (ch) { activos.delete(ch); ch.destroy(); ch = null; }
     if (!window.Chart || !lienzo.isConnected) return;
     const movil = esMovil();
-    const fuenteEje = movil ? { ...fuente, size: 10 } : fuente;
+    const fuenteEje = movil ? { ...fuente, size: 10 } : ampliado ? { ...fuente, size: 12 } : fuente;
     // Categorías largas (clientes, productos): se acortan en el eje; el nombre completo va en la ventana emergente y en la tabla.
-    const largo = movil ? 18 : 30;
+    const largo = ampliado ? (movil ? 26 : 48) : movil ? 18 : 30;
     const corta = function (v) { const t = String(this.getLabelForValue(v)); return t.length > largo ? `${t.slice(0, largo - 1)}…` : t; };
     const nombreTipo = TIPOS.find((t) => t.id === tipo).nombre.toLowerCase();
     lienzo.setAttribute('aria-label', `${titulo} (gráfico de ${nombreTipo}). Use el botón «Ver tabla» para consultar los datos.`);
@@ -246,7 +271,7 @@ export function grafico({ titulo, etiquetas, series, tipoValor = 'moneda', horiz
         return;
       }
       if (d.nota) { notaTipo.textContent = d.nota; notaTipo.hidden = false; }
-      zona.style.height = `${movil ? 300 : 240}px`;
+      zona.style.height = `${ampliado ? altoAmpliado() : movil ? 300 : 240}px`;
       config = {
         type: 'pie',
         data: {
@@ -272,7 +297,7 @@ export function grafico({ titulo, etiquetas, series, tipoValor = 'moneda', horiz
         },
       };
     } else if (tipo === 'lineas') {
-      zona.style.height = `${movil ? 240 : Math.max(220, Math.min(alto, 260))}px`;
+      zona.style.height = `${ampliado ? altoAmpliado() : movil ? 240 : Math.max(220, Math.min(alto, 260))}px`;
       const notas = [];
       if (apilado && principales.length > 1) notas.push('En líneas, cada serie se muestra por separado (no apiladas).');
       if (!temporal) notas.push(`Eje horizontal por categorías (${ejeX || 'sin orden temporal'}): la línea une categorías, no indica evolución en el tiempo.`);
@@ -311,7 +336,8 @@ export function grafico({ titulo, etiquetas, series, tipoValor = 'moneda', horiz
         },
       };
     } else {
-      zona.style.height = `${alto}px`;
+      // Ampliado: al menos el alto de la ventana; un ranking largo conserva su alto y la ventana se desplaza.
+      zona.style.height = `${ampliado ? Math.max(alto, altoAmpliado()) : alto}px`;
       const conTotales = totales && apilado && !horizontal && !movil;
       // Si todas las series son líneas (saldos), «Barras» las dibuja como barras; si se mezclan, la línea es la
       // referencia (por ejemplo, el mismo mes del año anterior) y se conserva como línea.
@@ -360,6 +386,16 @@ export function grafico({ titulo, etiquetas, series, tipoValor = 'moneda', horiz
   }
 
   requestAnimationFrame(dibujar);
+  // En la ventana ampliada, girar el celular o cambiar el tamaño de la ventana vuelve a ajustar el alto.
+  if (ampliado) {
+    let espera = null;
+    const alRedimensionar = () => {
+      if (!lienzo.isConnected) { window.removeEventListener('resize', alRedimensionar); return; }
+      clearTimeout(espera);
+      espera = setTimeout(dibujar, 150);
+    };
+    window.addEventListener('resize', alRedimensionar);
+  }
   return bloque;
 }
 

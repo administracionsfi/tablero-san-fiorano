@@ -333,6 +333,10 @@ summary { cursor: pointer; font-weight: 600; color: var(--vino); padding: .3rem 
 .grafico-tipo[aria-pressed="true"] { background: var(--rojo); color: #fff; font-weight: 600; }
 .grafico-tipo:focus-visible { outline: 2px solid var(--negro); outline-offset: -2px; }
 .grafico-ver-tabla { font-size: .74rem; }
+/* «Ampliar»: abre el mismo gráfico en una ventana grande (pantalla completa en celular). */
+.grafico-ampliar { display: inline-flex; align-items: center; gap: .3rem; font-size: .74rem; }
+.grafico-ampliar-icono { width: 15px; height: 15px; flex-shrink: 0; }
+.grafico-ampliado .grafico-cab { margin-bottom: .6rem; }
 .grafico-serie { display: flex; align-items: center; gap: .4rem; font-size: .78rem; color: var(--gris-7); margin: 0 0 .4rem; }
 .grafico-serie[hidden] { display: none; }
 .grafico-serie .campo { width: auto; }
@@ -484,7 +488,7 @@ summary { cursor: pointer; font-weight: 600; color: var(--vino); padding: .3rem 
 @media (pointer: coarse), (max-width: 860px) {
   .btn, .btn-peq, .campo, .campo-peq, .tabla-buscar, .indice-enlace { min-height: 44px; }
   .btn-icono { min-width: 44px; min-height: 44px; }
-  .meta-mas, .grafico-ver-tabla { min-height: 44px; display: inline-flex; align-items: center; }
+  .meta-mas, .grafico-ver-tabla, .grafico-ampliar { min-height: 44px; display: inline-flex; align-items: center; }
   .grafico-tipo { min-height: 40px; padding: .4rem .65rem; }
   .barra-contexto .campo { min-height: 44px; }
   .filtros-botones .btn-peq { min-height: 44px; }

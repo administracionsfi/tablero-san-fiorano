@@ -39,6 +39,8 @@ const FORMAS = {
   porcentaje: ['M18.5 5.5l-13 13', ['circle', { cx: 7, cy: 7, r: 2.2 }], ['circle', { cx: 17, cy: 17, r: 2.2 }]],
   personas: [['circle', { cx: 9, cy: 8, r: 3.2 }], 'M3 20v-1a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v1', 'M16 4.6a3.2 3.2 0 0 1 0 6.3', 'M18 14a5 5 0 0 1 3 4.6V20'],
   alerta: ['M12 3.5l9 16H3z', 'M12 10v4', ['circle', { cx: 12, cy: 17, r: 0.6, fill: 'currentColor' }]],
+  // Gráficos: ampliar (cuatro esquinas hacia afuera).
+  ampliar: ['M4 9V4h5', 'M15 4h5v5', 'M20 15v5h-5', 'M9 20H4v-5'],
 };
 
 /** Ícono SVG decorativo (aria-hidden): el nombre accesible lo lleva el control que lo contiene. */
