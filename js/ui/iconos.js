@@ -41,6 +41,12 @@ const FORMAS = {
   alerta: ['M12 3.5l9 16H3z', 'M12 10v4', ['circle', { cx: 12, cy: 17, r: 0.6, fill: 'currentColor' }]],
   // Gráficos: ampliar (cuatro esquinas hacia afuera).
   ampliar: ['M4 9V4h5', 'M15 4h5v5', 'M20 15v5h-5', 'M9 20H4v-5'],
+  // Selector de tipo de gráfica (pantalla única): torta, barras y líneas con puntos; tabla e información.
+  torta: [['circle', { cx: 12, cy: 12, r: 8.5 }], 'M12 3.5V12h8.5'],
+  puntos: ['M3.5 17.5l5-6 4.5 3.5 7-8', ['circle', { cx: 3.5, cy: 17.5, r: 1.4, fill: 'currentColor' }], ['circle', { cx: 8.5, cy: 11.5, r: 1.4, fill: 'currentColor' }],
+    ['circle', { cx: 13, cy: 15, r: 1.4, fill: 'currentColor' }], ['circle', { cx: 20, cy: 7, r: 1.4, fill: 'currentColor' }]],
+  tabla: [['rect', { x: 3.5, y: 4.5, width: 17, height: 15, rx: 1.5 }], 'M3.5 9.5h17', 'M3.5 14.5h17', 'M9.5 9.5v10'],
+  info: [['circle', { cx: 12, cy: 12, r: 9 }], 'M12 11v5.5', ['circle', { cx: 12, cy: 7.8, r: 0.9, fill: 'currentColor' }]],
 };
 
 /** Ícono SVG decorativo (aria-hidden): el nombre accesible lo lleva el control que lo contiene. */

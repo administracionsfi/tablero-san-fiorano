@@ -6,6 +6,7 @@ import { moneda, numero, fecha, fechaHora, pct } from '../util/formato.js';
 import { asignarLinea, PREFIJO_GRUPO } from '../modelo/datos.js';
 import { grupoDeSerie } from '../modelo/config_defecto.js';
 import { tarjeta, opc, tabla, avisoCaja, cargando, confirmar, selector } from '../ui/componentes.js';
+import { elegirInforme } from '../ui/pantalla.js';
 import { leerLibro, detectarEncabezado, encabezadosDe, detectarPerfil, detectarMapeo, interpretar, periodoPrincipal, finDeMes, aNumero, aFecha, fechaEnNombre } from '../ingest/lector.js';
 import { PERFILES, TIPOS_CARGA } from '../ingest/perfiles.js';
 import { leerExtracto, BANCOS } from '../ingest/pdfbanco.js';
@@ -44,6 +45,8 @@ function seleccion(raiz, ctx, repintar) {
       est.cola.push(it);
       if (tipo === 'pdf') pdfs.push(it);
     }
+    // Pantalla única: al elegir archivos se abre la pestaña de la cola, donde se revisa cada uno.
+    if (est.cola.length) elegirInforme('cargar', 'Archivos seleccionados');
     if (pdfs.length) encolarExtractos(ctx, pdfs, repintar); else repintar();
   };
   entrada.addEventListener('change', () => agregar([...entrada.files]));

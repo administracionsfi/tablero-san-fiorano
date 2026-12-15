@@ -3,8 +3,12 @@
 // y datos; cambiar de vista no recalcula nada ni toca los filtros (la elección se recuerda en este navegador).
 import { h, limpiar, guardarPreferencia, leerPreferencia } from '../util/dom.js';
 import { monedaCorta, moneda, pct } from '../util/formato.js';
-import { formatear, esMovil, abrirModal } from './componentes.js';
+import { formatear, esMovil, abrirModal, tabla } from './componentes.js';
 import { icono } from './iconos.js';
+import { botonInfo } from './pantalla.js';
+
+// Pantalla única: dentro de un informe o de la ventana «Ampliar», el gráfico ocupa el alto disponible (sin alto fijo).
+const SEL_AJUSTE = '.panel-cuerpo, .modal-grande .modal-cuerpo';
 
 // Colores de las métricas (diseño «Claro y compacto»): los mismos de las tarjetas. Ventas rojo corporativo, compras
 // vino, gastos rosado, bancos vino muy oscuro, devoluciones y notas crédito carmesí.
@@ -80,7 +84,7 @@ function pluginTotales(fmt) {
 }
 
 // ---------------- Selector de tipo: Torta / Barras / Líneas con puntos ----------------
-const TIPOS = [{ id: 'torta', nombre: 'Torta' }, { id: 'barras', nombre: 'Barras' }, { id: 'lineas', nombre: 'Líneas con puntos' }];
+const TIPOS = [{ id: 'torta', nombre: 'Torta', icono: 'torta' }, { id: 'barras', nombre: 'Barras', icono: 'barras' }, { id: 'lineas', nombre: 'Líneas con puntos', corto: 'Líneas', icono: 'puntos' }];
 const MAX_PORCIONES = 7; // con más elementos, la torta agrupa los menores en «Otros»
 const COLOR_OTROS = '#B5B5B5';
 const RE_TIEMPO = /^((ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)\b|\d{2}\/\d{2}\/\d{4}$|\d{4}(-\d{2})?$)/i;
@@ -186,13 +190,18 @@ export function grafico(opciones) {
   const motivoEl = h('p', { class: 'grafico-motivo', role: 'note', hidden: true });
   const notaTipo = h('p', { class: 'nota grafico-nota-tipo', hidden: true });
   const zonaTabla = h('div', { class: 'grafico-tabla', hidden: true });
-  const boton = h('button', { type: 'button', class: 'btn-enlace grafico-ver-tabla', 'aria-expanded': 'false' }, 'Ver tabla');
+  // «Tabla» reemplaza la gráfica por sus mismos datos en una tabla paginada (las filas que caben en el espacio).
+  const txtBoton = h('span', { class: 'grafico-ctl-texto' }, 'Tabla');
+  const boton = h('button', { type: 'button', class: 'grafico-ctl grafico-ver-tabla', 'aria-pressed': 'false', title: 'Ver los datos en tabla', 'aria-label': `Ver los datos en tabla: ${titulo}` },
+    icono('tabla', { clase: 'icono grafico-ctl-icono', grosor: 2 }), txtBoton);
   const mostrarTabla = (abrir) => {
     zonaTabla.hidden = !abrir;
     zona.hidden = abrir || (tipo === 'torta' && !motivoEl.hidden);
-    boton.textContent = abrir ? 'Ver gráfico' : 'Ver tabla';
-    boton.setAttribute('aria-expanded', String(abrir));
-    if (abrir && !zonaTabla.firstChild) zonaTabla.appendChild(tablaDeGrafico(etiquetasTabla || etiquetas, series, tipoValor));
+    motivoEl.hidden = abrir || !motivoEl.textContent || tipo !== 'torta';
+    boton.setAttribute('aria-pressed', String(abrir));
+    boton.title = abrir ? 'Volver a la gráfica' : 'Ver los datos en tabla';
+    for (const b of botones) b.setAttribute('aria-pressed', String(!abrir && b.dataset.tipo === tipo));
+    if (abrir && !zonaTabla.firstChild) zonaTabla.appendChild(tablaPaginadaDeGrafico(etiquetasTabla || etiquetas, series, tipoValor, titulo));
   };
   boton.addEventListener('click', () => mostrarTabla(zonaTabla.hidden));
 
@@ -202,7 +211,11 @@ export function grafico(opciones) {
         principales.map((s, i) => h('option', { value: String(i), selected: i === serieTorta || null }, s.nombre))))
     : null;
 
-  const botones = TIPOS.map((t) => h('button', { type: 'button', class: 'grafico-tipo', dataset: { tipo: t.id }, 'aria-pressed': String(t.id === tipo), onclick: () => cambiar(t.id) }, t.nombre));
+  // Selector compacto: ícono y nombre corto (solo el ícono cuando el informe es angosto); el nombre completo queda en la
+  // etiqueta accesible y en el título emergente.
+  const botones = TIPOS.map((t) => h('button', { type: 'button', class: 'grafico-tipo grafico-ctl', dataset: { tipo: t.id }, 'aria-pressed': String(t.id === tipo), title: t.nombre, 'aria-label': t.nombre,
+    onclick: () => { if (!zonaTabla.hidden) mostrarTabla(false); cambiar(t.id); } },
+  icono(t.icono, { clase: 'icono grafico-ctl-icono', grosor: 2 }), h('span', { class: 'grafico-ctl-texto', 'aria-hidden': 'true' }, t.corto || t.nombre)));
   // Ampliar: la ventana grande reutiliza las mismas opciones (datos, clic al detalle, notas). El tipo elegido allí
   // también se aplica al gráfico de la sección.
   const ampliar = () => {
@@ -211,16 +224,23 @@ export function grafico(opciones) {
     const cerrar = abrirModal({ titulo, ancho: 'grande', contenido: h('div', { class: 'grafico-ampliado' }, grande) });
     cerrarAmpliado = cerrar;
   };
-  const btnAmpliar = ampliado ? null : h('button', { type: 'button', class: 'btn-enlace grafico-ampliar', 'aria-label': `Ampliar gráfico: ${titulo}`, onclick: ampliar },
-    icono('ampliar', { clase: 'icono grafico-ampliar-icono', grosor: 2 }), h('span', null, 'Ampliar'));
+  const btnAmpliar = ampliado ? null : h('button', { type: 'button', class: 'grafico-ctl grafico-ampliar', title: 'Ampliar', 'aria-label': `Ampliar gráfico: ${titulo}`, onclick: ampliar },
+    icono('ampliar', { clase: 'icono grafico-ctl-icono', grosor: 2 }), h('span', { class: 'grafico-ctl-texto', 'aria-hidden': 'true' }, 'Ampliar'));
+  // Notas del gráfico (base de cálculo, cómo se arma la torta, eje por categorías): en el botón ⓘ, no debajo del gráfico.
+  const notaEl = nota ? h('p', { class: 'nota grafico-nota' }, nota) : null;
+  const btnInfo = botonInfo(titulo, () => [notaEl?.cloneNode(true), notaTipo.hidden ? null : h('p', null, notaTipo.textContent)].filter(Boolean),
+    { etiqueta: 'Notas del gráfico' });
+  btnInfo.classList.add('grafico-info');
   const controles = h('div', { class: 'grafico-controles' },
-    h('div', { class: 'grafico-tipos', role: 'group', 'aria-label': `Tipo de gráfica: ${titulo}` }, botones), boton, btnAmpliar);
+    h('div', { class: 'grafico-tipos', role: 'group', 'aria-label': `Tipo de gráfica: ${titulo}` }, botones), boton, btnAmpliar, btnInfo);
 
   const fmt = (v) => (tipoValor === 'moneda' ? monedaCorta(v) : tipoValor === 'pct' ? pct(v) : formatear(tipoValor, v));
   const fmtLargo = (v) => (tipoValor === 'moneda' ? moneda(v) : fmt(v));
   const bloque = h('figure', { class: 'grafico' },
-    h('figcaption', { class: `grafico-cab${tituloVisible ? '' : ' grafico-cab-sin-titulo'}` }, h('span', { class: `grafico-titulo${tituloVisible ? '' : ' sr-only'}` }, titulo), controles),
-    selSerie, zona, motivoEl, zonaTabla, notaTipo, nota ? h('p', { class: 'nota' }, nota) : null);
+    h('figcaption', { class: `grafico-cab${tituloVisible ? '' : ' grafico-cab-sin-titulo'}` }, h('span', { class: `grafico-titulo${tituloVisible ? '' : ' sr-only'}`, title: titulo }, titulo), controles),
+    selSerie, zona, motivoEl, zonaTabla, notaTipo, notaEl);
+  // Fuera de la pantalla única (por ejemplo, en una ventana de detalle normal) la nota sigue visible bajo el gráfico.
+  const ajustado = () => !!bloque.closest(SEL_AJUSTE);
 
   // Porcentaje sobre el total en la información emergente de barras y líneas: solo con una serie sumable, sin signos mezclados.
   const unaSerie = principales.length === 1 && torta !== false && !tortaUltimo && ['moneda', 'numero'].includes(tipoValor);
@@ -241,9 +261,6 @@ export function grafico(opciones) {
     alCambiarTipo?.(t);
   }
 
-  // Alto del gráfico ampliado: lo que deja libre la ventana (título, botones y notas), con un mínimo legible.
-  const altoAmpliado = () => Math.max(280, Math.round(window.innerHeight * (esMovil() ? 1 : 0.92)) - (esMovil() ? 250 : 270));
-
   function dibujar() {
     if (ch) { activos.delete(ch); ch.destroy(); ch = null; }
     if (!window.Chart || !lienzo.isConnected) return;
@@ -253,7 +270,7 @@ export function grafico(opciones) {
     const largo = ampliado ? (movil ? 26 : 48) : movil ? 18 : 30;
     const corta = function (v) { const t = String(this.getLabelForValue(v)); return t.length > largo ? `${t.slice(0, largo - 1)}…` : t; };
     const nombreTipo = TIPOS.find((t) => t.id === tipo).nombre.toLowerCase();
-    lienzo.setAttribute('aria-label', `${titulo} (gráfico de ${nombreTipo}). Use el botón «Ver tabla» para consultar los datos.`);
+    lienzo.setAttribute('aria-label', `${titulo} (gráfico de ${nombreTipo}). Use el botón «Tabla» para consultar los datos.`);
     motivoEl.hidden = true;
     notaTipo.hidden = true;
     if (selSerie) selSerie.hidden = tipo !== 'torta';
@@ -265,13 +282,14 @@ export function grafico(opciones) {
       const d = datosTorta({ etiquetas, series, apilado, tipoValor, torta, motivoTorta, tortaUltimo, resto }, serieTorta);
       if (d.motivo) {
         motivoEl.textContent = d.motivo;
-        motivoEl.hidden = false;
+        motivoEl.hidden = !zonaTabla.hidden;
         zona.hidden = true;
         if (selSerie) selSerie.hidden = true;
+        btnInfo.hidden = !nota;
         return;
       }
       if (d.nota) { notaTipo.textContent = d.nota; notaTipo.hidden = false; }
-      zona.style.height = `${ampliado ? altoAmpliado() : movil ? 300 : 240}px`;
+      zona.style.height = ajustado() ? "" : `${movil ? 300 : 240}px`;
       config = {
         type: 'pie',
         data: {
@@ -297,7 +315,7 @@ export function grafico(opciones) {
         },
       };
     } else if (tipo === 'lineas') {
-      zona.style.height = `${ampliado ? altoAmpliado() : movil ? 240 : Math.max(220, Math.min(alto, 260))}px`;
+      zona.style.height = ajustado() ? "" : `${movil ? 240 : Math.max(220, Math.min(alto, 260))}px`;
       const notas = [];
       if (apilado && principales.length > 1) notas.push('En líneas, cada serie se muestra por separado (no apiladas).');
       if (!temporal) notas.push(`Eje horizontal por categorías (${ejeX || 'sin orden temporal'}): la línea une categorías, no indica evolución en el tiempo.`);
@@ -336,8 +354,8 @@ export function grafico(opciones) {
         },
       };
     } else {
-      // Ampliado: al menos el alto de la ventana; un ranking largo conserva su alto y la ventana se desplaza.
-      zona.style.height = `${ampliado ? Math.max(alto, altoAmpliado()) : alto}px`;
+      // En la pantalla única y en la ventana «Ampliar», el gráfico ocupa el alto disponible.
+      zona.style.height = ajustado() ? "" : `${alto}px`;
       const conTotales = totales && apilado && !horizontal && !movil;
       // Si todas las series son líneas (saldos), «Barras» las dibuja como barras; si se mezclan, la línea es la
       // referencia (por ejemplo, el mismo mes del año anterior) y se conserva como línea.
@@ -381,6 +399,7 @@ export function grafico(opciones) {
       };
       config.options.onHover = (e, el) => { e.native.target.style.cursor = el.length ? 'pointer' : 'default'; };
     }
+    btnInfo.hidden = !nota && notaTipo.hidden;
     ch = new window.Chart(lienzo, config);
     activos.add(ch);
   }
@@ -397,6 +416,19 @@ export function grafico(opciones) {
     window.addEventListener('resize', alRedimensionar);
   }
   return bloque;
+}
+
+// Datos del gráfico en una tabla paginada, ordenable y con búsqueda (la que se ve al pulsar «Tabla»). Sin totales: los
+// valores pueden ser saldos o porcentajes, que no se suman. Un dato faltante se muestra como «Sin datos», no como cero.
+function tablaPaginadaDeGrafico(etiquetas, series, tipoValor, titulo) {
+  const tipoCol = ['moneda', 'numero', 'pct', 'decimal'].includes(tipoValor) ? tipoValor : null;
+  const filas = etiquetas.map((e, i) => Object.fromEntries([['e', e], ...series.map((s, k) => [`s${k}`, s.datos[i] ?? null])]));
+  return tabla({
+    columnas: [{ id: 'e', titulo: 'Período / elemento', principal: true },
+      ...series.map((s, k) => ({ id: `s${k}`, titulo: s.nombre, tipo: tipoCol, total: false,
+        formato: (v) => (v === null || v === undefined ? 'Sin datos' : formatear(tipoValor, v)) }))],
+    filas, totales: false, buscar: filas.length > 12, porPagina: 12, leyenda: `Datos del gráfico: ${titulo}`,
+  });
 }
 
 export function tablaDeGrafico(etiquetas, series, tipoValor = 'moneda') {

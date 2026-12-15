@@ -121,7 +121,7 @@ function comparar(raiz, ctx, A, B, titulo, controles) {
   const colsExcel = [{ id: 'grupo', titulo: 'Módulo' }, { id: 'metrica', titulo: 'Indicador' }, { id: 'a', titulo: 'Período A' }, { id: 'b', titulo: 'Período B' },
     { id: 'abs', titulo: 'Variación absoluta' }, { id: 'pct', titulo: 'Variación % (fracción)' }, { id: 'motivo', titulo: 'Observación' }, { id: 'cobA', titulo: 'Cobertura A' }, { id: 'cobB', titulo: 'Cobertura B' }];
 
-  raiz.appendChild(tarjeta(titulo, opc({ acciones: h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: () => ctx.descargar({ nombre: 'comparacion', hojas: [{ nombre: 'Comparación', columnas: colsExcel, filas }],
+  raiz.appendChild(tarjeta(titulo, opc({ corto: 'Comparación', acciones: h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: () => ctx.descargar({ nombre: 'comparacion', hojas: [{ nombre: 'Comparación', columnas: colsExcel, filas }],
     extra: [['Período A', `${fecha(A.desde)} – ${fecha(A.hasta)}`], ['Período B', `${fecha(B.desde)} – ${fecha(B.hasta)}`]] }) }, 'Descargar Excel') }),
   controles,
   avisos.length ? avisoCaja(avisos.join(' '), 'aviso') : null,

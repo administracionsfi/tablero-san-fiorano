@@ -6,8 +6,9 @@ import { FILTROS_VACIOS, APLICA, rangoFiltro, rangoEfectivo, coberturaCompras, t
 import { revisarCalidad } from './modelo/calidad.js';
 import { h, limpiar, aviso, guardarPreferencia, leerPreferencia } from './util/dom.js';
 import { fecha, fechaHora, mesCorto, MESES, moneda, numero } from './util/formato.js';
-import { abrirModal, tabla, selector, selectorBuscable, cargando, avisoCaja, formatear, esMovil, tomarFicha } from './ui/componentes.js';
+import { abrirModal, cerrarModales, tabla, selector, selectorBuscable, cargando, avisoCaja, formatear, esMovil, tomarFicha, MQ_MOVIL } from './ui/componentes.js';
 import { destruirGraficos } from './ui/graficos.js';
+import { organizarVista, abrirInfo, botonInfo, paginarHijos, avisoBreve } from './ui/pantalla.js';
 import { icono } from './ui/iconos.js';
 import { descargarExcel } from './exportar.js';
 import { TIPOS_CARGA } from './ingest/perfiles.js';
@@ -86,8 +87,7 @@ const noAplicaEnVista = (k) => {
 };
 
 const app = { almacen: null, sesion: null, config: null, modelo: null, filtros: { ...FILTROS_VACIOS }, vista: 'resumen', calidad: null, raiz: null, contenido: null, barra: null };
-// Celular: ¿está desplegado el período consultado y la cobertura en la barra de contexto?
-let metaMovilAbierta = false;
+// (Pantalla única: el período consultado y la cobertura se consultan con el botón ⓘ de la franja de filtros.)
 
 // ---------------------------------------------------------------- Contexto para las vistas
 export const ctx = {
@@ -106,6 +106,7 @@ export const ctx = {
     pintarVista();
   },
   irA(vista, { filtros = null, seccion = null } = {}) {
+    cerrarModales();
     if (filtros) { app.filtros = { ...app.filtros, ...filtros }; guardarPreferencia('filtros', app.filtros); }
     app.seccion = seccion;
     if (location.hash === `#/${vista}`) { pintarBarra(); pintarVista(); } else location.hash = `#/${vista}`;
@@ -299,6 +300,21 @@ function montarEstructura() {
   const fijarAltoCab = () => document.documentElement.style.setProperty('--alto-cab', `${cab.offsetHeight}px`);
   fijarAltoCab();
   if ('ResizeObserver' in window) new ResizeObserver(fijarAltoCab).observe(cab);
+  // Pantalla única: el tablero ocupa exactamente el alto visible (100dvh) y cada sección se acomoda dentro; el menú
+  // reparte su alto entre todas las secciones para que ninguna (Configuración incluida) quede fuera de la vista.
+  document.documentElement.classList.add('pantalla-unica');
+  nav.style.setProperty('--n-menu', String(vistas.length));
+  // Secciones que se vuelven a dibujar solas (el asistente de carga) se reorganizan al terminar.
+  const mo = new MutationObserver(() => {
+    const c = app.contenido;
+    if (!c || c.querySelector(':scope > .pantalla') || !c.children.length) return;
+    const v = VISTAS.find((x) => x.id === app.vista);
+    if (v && !v.mod.render.constructor.name.includes('Async')) organizar(v);
+  });
+  mo.observe(app.contenido, { childList: true });
+  // Al pasar de computador a celular (o al revés) cambia la distribución (dos columnas de informes, cifras en pestaña):
+  // la sección se vuelve a organizar.
+  window.matchMedia?.(MQ_MOVIL).addEventListener?.('change', () => { if (app.modelo) { pintarBarra(); pintarVista(); } });
   // En celular el nombre no cabe en la cabecera: el saludo se muestra como aviso al entrar.
   const saludo = textoSaludo();
   if (saludo && esMovil()) aviso(saludo, 'ok', 6000);
@@ -328,17 +344,33 @@ function pintarVista() {
   // La altura del índice de secciones la vuelve a fijar la vista que lo tenga (encabezados fijos de las tablas).
   app.contenido.style.removeProperty('--alto-indice');
   if (v.gestion && !ctx.esGestion) { app.contenido.appendChild(avisoCaja('Esta sección es solo para el rol de Gestión.', 'error')); return; }
+  const seccion = app.seccion;
+  app.seccion = null;
+  let asincrona = false;
   try {
     const r = v.mod.render(app.contenido, ctx);
-    if (r && r.catch) r.catch((e) => { console.error(e); app.contenido.appendChild(avisoCaja(`Error al mostrar la sección: ${e.message}`, 'error')); });
+    if (r && r.then) {
+      // Sección que consulta datos antes de dibujarse (historial): se organiza cuando termina.
+      asincrona = true;
+      r.catch((e) => { console.error(e); app.contenido.appendChild(avisoCaja(`Error al mostrar la sección: ${e.message}`, 'error')); })
+        .finally(() => { if (app.vista === v.id) organizar(v, seccion); });
+    }
   } catch (e) {
     console.error(e);
     app.contenido.appendChild(avisoCaja(`Error al mostrar la sección: ${e.message}`, 'error'));
   }
   ubicarBarra(v);
-  if (app.seccion) {
-    const s = app.seccion; app.seccion = null;
-    requestAnimationFrame(() => document.getElementById(`sec-${s}`)?.scrollIntoView({ behavior: 'smooth', block: 'start' }));
+  if (!asincrona) organizar(v, seccion);
+}
+
+// Pantalla única: reparte la sección en un encabezado compacto y un escenario con un informe a la vez (pestañas).
+// seccion: informe pedido al entrar (por ejemplo, desde «Ver todos» del resumen): se abre su pestaña.
+function organizar(v, seccion = null) {
+  const p = organizarVista(app.contenido, { clave: v.id, titulo: v.nombre, irANuevo: v.id === 'cargar' });
+  colocarLinea2();
+  if (p && seccion) {
+    const el = document.getElementById(`sec-${seccion}`);
+    if (el) p.activarPanel(el);
   }
 }
 
@@ -408,6 +440,7 @@ function pintarBarra() {
   const b = app.barra;
   if (!b || !app.modelo) return;
   limpiar(b);
+  app.linea2?.remove();
   const f = app.filtros;
   // En Compras y Gastos el grupo lo fija la sección: el filtro «Compras o gastos» no se muestra ni se cuenta allí
   // (lo elegido se conserva para Resumen, Línea de tiempo y Comparaciones).
@@ -424,7 +457,6 @@ function pintarBarra() {
   const clavesPanel = CLAVES_DIM.filter((k) => k !== dim && !(k === 'grupo' && grupoFijo));
   // «Más filtros» cuenta solo los que están dentro del panel.
   const avanzados = clavesPanel.filter(usaFiltro).length;
-  const abierto = leerPreferencia('filtros_abiertos', false);
 
   const sinDetalle = !m.ventas.tieneDetalle;
   const nombreVista = vistaActual?.nombre || '';
@@ -474,26 +506,47 @@ function pintarBarra() {
     return h('label', { class: 'campo-grupo campo-fecha' }, h('span', { class: 'campo-etiqueta' }, etiqueta), input);
   };
 
+  // Pantalla única: los filtros van en una franja de una línea. «Más filtros» abre una ventana con las demás
+  // dimensiones; en celular, «Filtros y período» abre todos los filtros en una ventana.
+  const botonMas = h('button', { type: 'button', class: 'btn btn-sec btn-peq', 'aria-haspopup': 'dialog', onclick: () => abrirMasFiltros(false) },
+    `Más filtros${avanzados ? ` (${avanzados})` : ''}`);
+  const botonRestablecer = h('button', { type: 'button', class: 'btn btn-pri-borde btn-peq', 'aria-label': 'Restablecer filtros', onclick: () => ctx.setFiltros({ ...FILTROS_VACIOS, anio: predeterminadoAnio() }) }, 'Restablecer');
+  const campoAnio = () => selector({ etiqueta: 'Año', opciones: m.anios.map((a) => ({ id: a, nombre: a })), valor: f.anio, alCambiar: set('anio') });
+  const campoMes = () => selector({ etiqueta: 'Mes', opciones: MESES.map((n, i) => ({ id: String(i + 1).padStart(2, '0'), nombre: n[0].toUpperCase() + n.slice(1) })), valor: f.mes, alCambiar: set('mes') });
   const periodo = h('div', { class: 'filtros-periodo' },
-    selector({ etiqueta: 'Año', opciones: m.anios.map((a) => ({ id: a, nombre: a })), valor: f.anio, alCambiar: set('anio') }),
-    selector({ etiqueta: 'Mes', opciones: MESES.map((n, i) => ({ id: String(i + 1).padStart(2, '0'), nombre: n[0].toUpperCase() + n.slice(1) })), valor: f.mes, alCambiar: set('mes') }),
-    campoFecha('desde', 'Desde'),
-    campoFecha('hasta', 'Hasta'),
-    campoDim,
-    h('div', { class: 'filtros-botones' },
-      h('button', { type: 'button', class: 'btn btn-sec btn-peq', 'aria-expanded': String(abierto), onclick: () => { guardarPreferencia('filtros_abiertos', !abierto); pintarBarra(); } },
-        `Más filtros${avanzados ? ` (${avanzados})` : ''}`),
-      h('button', { type: 'button', class: 'btn btn-pri-borde btn-peq', 'aria-label': 'Restablecer filtros', onclick: () => ctx.setFiltros({ ...FILTROS_VACIOS, anio: predeterminadoAnio() }) }, 'Restablecer')));
+    campoAnio(), campoMes(), campoFecha('desde', 'Desde'), campoFecha('hasta', 'Hasta'), campoDim,
+    h('div', { class: 'filtros-botones' }, botonMas, botonRestablecer));
 
-  const panel = abierto ? h('div', { class: 'filtros-avanzados' }, clavesPanel.map((k) => marcar(k, CAMPOS[k]()))) : null;
+  // Ventana de filtros. Cada cambio se aplica de inmediato (como en la franja) y la ventana se actualiza con los
+  // valores vigentes; «Listo» la cierra. todos: también período y dimensión principal (celular).
+  function abrirMasFiltros(todos) {
+    const cuerpo = h('div', { class: 'filtros-ventana' });
+    app.ventanaFiltros = { cuerpo, todos };
+    llenarVentanaFiltros();
+    const cerrar = abrirModal({ titulo: todos ? 'Filtros y período' : 'Más filtros', ancho: 'normal', ajustado: true,
+      contenido: h('div', { class: 'filtros-ventana-marco' }, cuerpo,
+        h('div', { class: 'acciones' }, h('button', { type: 'button', class: 'btn btn-sec', onclick: () => ctx.setFiltros({ ...FILTROS_VACIOS, anio: predeterminadoAnio() }) }, 'Restablecer'),
+          h('button', { type: 'button', class: 'btn btn-pri', onclick: () => cerrar() }, 'Listo'))) });
+  }
+  // Se llama también al volver a pintar la barra (después de cada cambio) si la ventana sigue abierta.
+  function llenarVentanaFiltros() {
+    const vf = app.ventanaFiltros;
+    if (!vf || !vf.cuerpo) return;
+    const campos = vf.todos
+      ? [campoAnio(), campoMes(), campoFecha('desde', 'Desde'), campoFecha('hasta', 'Hasta'), marcar(dim, CAMPOS[dim]()), ...clavesPanel.map((k) => marcar(k, CAMPOS[k]()))]
+      : clavesPanel.map((k) => marcar(k, CAMPOS[k]()));
+    vf.cuerpo.replaceChildren(h('div', { class: 'filtros-avanzados' }, campos));
+  }
+  if (app.ventanaFiltros?.cuerpo?.isConnected) llenarVentanaFiltros(); else app.ventanaFiltros = null;
 
   const chips = [];
   if (f.anio || f.mes || f.desde || f.hasta) chips.push(h('span', { class: 'chip chip-periodo' }, `Período: ${textoPeriodo(f)}`));
   for (const k of Object.keys(ETIQUETAS_FILTRO)) {
     if (!usaFiltro(k)) continue;
     const fuera = noAplicaEnVista(k);
-    chips.push(h('span', { class: `chip${fuera ? ' chip-no-aplica' : ''}`, title: `Aplica a ${modulosDe(k)}${fuera ? `; no a ${nombreVista}` : ''}` },
-      `${ETIQUETAS_FILTRO[k]}: ${nombreFiltro(k, f[k])}`, h('small', null, ` · aplica a ${modulosDe(k)}${fuera ? ` (no a ${nombreVista})` : ''}`),
+    const alcance = `aplica a ${modulosDe(k)}${fuera ? ` (no a ${nombreVista})` : ''}`;
+    chips.push(h('span', { class: `chip${fuera ? ' chip-no-aplica' : ''}`, title: `${ETIQUETAS_FILTRO[k]}: ${nombreFiltro(k, f[k])} · ${alcance}` },
+      h('span', { class: 'chip-texto' }, `${ETIQUETAS_FILTRO[k]}: ${nombreFiltro(k, f[k])}`), h('small', { class: 'sr-only' }, ` · ${alcance}`),
       h('button', { type: 'button', class: 'chip-x', 'aria-label': `Quitar filtro ${ETIQUETAS_FILTRO[k]}`, onclick: () => ctx.setFiltros({ [k]: '' }) }, '×')));
   }
 
@@ -508,35 +561,49 @@ function pintarBarra() {
   const textoCorte = `ventas ${fc(m.fechaCorte.ventas)} · ${corteC} · bancos ${fc(m.fechaCorte.bancos, 'sin extractos')}${m.fechaCorte.inventario ? ` · inventario ${fecha(m.fechaCorte.inventario)}` : ''}`;
   const textoActualizacion = m.ultimaActualizacion ? fechaHora(m.ultimaActualizacion) : 'sin publicaciones';
   const etiquetaC = fe.grupo ? textosGrupo(fe.grupo).nombre : gruposDistintos ? 'compras y gastos (período común)' : 'compras';
-  // Fecha de corte y última actualización en una sola línea; el período consultado y la cobertura se despliegan con el
-  // botón (los meses incompletos también se señalan en cada gráfico y comparación).
-  const meta = h('div', { id: 'meta-contexto', class: 'meta-contexto', hidden: !metaMovilAbierta },
-    h('span', null, h('strong', null, 'Período consultado: '), `ventas ${rv ? `${fecha(rv.desde)} – ${fecha(rv.hasta)}` : 'sin datos'} · ${etiquetaC} ${rc ? `${fecha(rc.desde)} – ${fecha(rc.hasta)}` : 'sin datos'}`),
-    h('span', null, h('strong', null, 'Cobertura: '), `ventas ${cob(m.cobertura.ventas)} · ${gruposDistintos ? `compras ${cob(cg.compras)} · gastos ${cob(cg.gastos)}` : `compras ${cob(m.cobertura.compras)}`} · bancos ${m.bancos.extractos.length ? cob(m.cobertura.bancos) : 'sin extractos'}`));
+  // Fecha de corte breve en la franja (una sola fecha si todos los módulos coinciden); el corte por módulo, el período
+  // consultado y la cobertura, en el botón ⓘ (los meses incompletos también se señalan en cada gráfico y comparación).
+  const fechasCorte = [m.fechaCorte.ventas, gruposDistintos ? m.fechaCorte.comprasGrupo.compras : m.fechaCorte.compras,
+    gruposDistintos ? m.fechaCorte.comprasGrupo.gastos : null, m.fechaCorte.bancos, m.fechaCorte.inventario].filter(Boolean);
+  const corteUnico = fechasCorte.length && fechasCorte.every((x) => x === fechasCorte[0]) ? fecha(fechasCorte[0]) : null;
+  const detallePeriodo = () => [
+    h('p', null, h('strong', null, 'Fecha de corte: '), textoCorte, '.'),
+    h('p', null, h('strong', null, 'Período consultado: '), `ventas ${rv ? `${fecha(rv.desde)} – ${fecha(rv.hasta)}` : 'sin datos'} · ${etiquetaC} ${rc ? `${fecha(rc.desde)} – ${fecha(rc.hasta)}` : 'sin datos'}.`),
+    h('p', null, h('strong', null, 'Cobertura: '), `ventas ${cob(m.cobertura.ventas)} · ${gruposDistintos ? `compras ${cob(cg.compras)} · gastos ${cob(cg.gastos)}` : `compras ${cob(m.cobertura.compras)}`} · bancos ${m.bancos.extractos.length ? cob(m.cobertura.bancos) : 'sin extractos'}.`),
+    h('p', null, h('strong', null, 'Última actualización: '), `${textoActualizacion}.`),
+    h('p', null, h('strong', null, 'Moneda: '), 'pesos colombianos. Ventas, compras y gastos sin IVA.'),
+    h('p', { class: 'nota' }, app.vista === 'resumen'
+      ? 'Las tarjetas de arriba son el resumen anual y no cambian con el mes, las fechas ni las demás dimensiones; los filtros actúan sobre las gráficas y tablas de abajo.'
+      : 'Los filtros actúan sobre las cifras, gráficas y tablas de esta sección a las que corresponden.')];
   const metaLinea = h('div', { class: 'meta-linea' },
-    h('span', null, h('strong', null, 'Corte: '), textoCorte),
-    h('span', null, h('strong', null, 'Actualizado: '), textoActualizacion),
-    h('span', { class: 'meta-iva' }, 'Pesos colombianos, sin IVA'),
-    h('button', { type: 'button', class: 'btn-enlace meta-mas', 'aria-expanded': String(metaMovilAbierta), 'aria-controls': 'meta-contexto',
-      onclick: () => { metaMovilAbierta = !metaMovilAbierta; pintarBarra(); } }, metaMovilAbierta ? 'Ocultar período y cobertura' : 'Período y cobertura'));
+    h('span', { class: 'meta-corte', title: `Corte: ${textoCorte}` }, h('strong', null, 'Corte: '), corteUnico || textoCorte),
+    h('span', { class: 'meta-act' }, h('strong', null, 'Actualizado: '), textoActualizacion),
+    h('span', { class: 'meta-iva' }, 'COP sin IVA'),
+    botonInfo('Período, corte y cobertura', detallePeriodo, { etiqueta: 'Período consultado, corte y cobertura' }));
 
-  // En celular los controles se pliegan para que las cifras queden a la vista; los filtros activos,
-  // la fecha de corte, la cobertura y la última actualización siguen visibles debajo.
-  const movilAbierto = leerPreferencia('filtros_movil_abiertos', false);
+  // Celular: un botón abre todos los filtros en una ventana; los activos, el corte y la actualización siguen a la vista.
   const activos = avanzados + (f[dim] ? 1 : 0) + (f.mes ? 1 : 0) + (f.desde || f.hasta ? 1 : 0);
-  const botonMovil = h('button', {
-    type: 'button', class: 'btn btn-sec btn-filtros-movil', 'aria-expanded': String(movilAbierto), 'aria-controls': 'controles-filtro',
-    onclick: () => { guardarPreferencia('filtros_movil_abiertos', !movilAbierto); pintarBarra(); },
-  }, `${movilAbierto ? 'Ocultar filtros' : 'Filtros y período'}${activos ? ` (${activos} activos)` : ''}`);
+  const botonMovil = h('button', { type: 'button', class: 'btn btn-sec btn-peq btn-filtros-movil', 'aria-haspopup': 'dialog', 'aria-label': `Filtros y período${activos ? `: ${activos} activos` : ''}`, onclick: () => abrirMasFiltros(true) },
+    `Filtros${activos ? ` (${activos})` : ''}`);
 
-  // Resumen: la barra abre la zona «Detalle filtrado» (las tarjetas de arriba son el resumen anual y no cambian con
-  // el mes, las fechas ni las demás dimensiones). En las demás secciones, los filtros actúan sobre toda la página.
-  const zona = app.vista === 'resumen'
-    ? h('h2', { class: 'zona-titulo' }, 'Detalle filtrado', h('span', { class: 'zona-nota' }, ' · mes, fechas, cliente y demás filtros'))
-    : h('h2', { class: 'zona-titulo' }, 'Filtros', h('span', { class: 'zona-nota' }, ' · actúan sobre las cifras de esta página'));
   // append() convierte null en el texto «null»: se agregan solo los elementos presentes.
-  b.append(...[zona, botonMovil, h('div', { id: 'controles-filtro', class: `filtros${movilAbierto ? '' : ' filtros-plegados'}`, role: 'search', 'aria-label': 'Filtros' }, periodo, panel),
-    chips.length ? h('div', { class: 'chips', 'aria-live': 'polite' }, chips) : null, metaLinea, meta].filter(Boolean));
+  app.linea2 = h('div', { class: 'barra-linea2' }, botonMovil, chips.length ? h('div', { class: 'chips', 'aria-live': 'polite' }, chips) : null, metaLinea);
+  b.append(h('div', { id: 'controles-filtro', class: 'filtros', role: 'search', 'aria-label': 'Filtros' }, periodo), app.linea2);
+  colocarLinea2();
+}
+
+// Computador: el período, los filtros activos, el corte y la actualización van en la línea del título de la sección, a la
+// derecha, y la franja de filtros queda en una sola línea: más alto para los informes. En el resumen (su línea de título ya
+// dice el período y el corte) y en celular, siguen debajo de los filtros.
+function colocarLinea2() {
+  const l2 = app.linea2;
+  if (!l2) return;
+  const c = app.contenido;
+  const cab = c?.querySelector(':scope > .vista-cab');
+  const enCab = !!cab && c.contains(app.barra) && !esMovil() && app.vista !== 'resumen';
+  if (enCab) cab.insertBefore(l2, cab.querySelector(':scope > .vista-extra'));
+  else if (app.barra && l2.parentNode !== app.barra) app.barra.appendChild(l2);
+  app.barra?.classList.toggle('barra-una-linea', enCab);
 }
 
 // ---------------------------------------------------------------- Detalle y registro de origen
@@ -598,7 +665,16 @@ function abrirDetalle({ titulo, formula, columnas, filas, nombre = 'detalle', no
     alFiltrar: resumen.actualizar,
     alDescargar: (visibles, { busqueda }) => ctx.descargar({ nombre, filtros, hojas: [{ nombre: 'Detalle', columnas, filas: visibles }],
       extra: [['Detalle', titulo], ...(alcance ? [['Alcance', alcance]] : []), ['Fórmula', formula || ''], ['Búsqueda dentro del detalle', busqueda || 'Ninguna'], ['Registros', String(visibles.length)]] }) });
-  abrirModal({ titulo, subtitulo: formula, ancho: 'grande', contenido: h('div', null, ficha, nota ? avisoCaja(nota) : null, resumen, t) });
+  // Pantalla única: la ficha queda en una línea (cifra y variación) y lo demás (fórmula, período, alcance, notas) en «Cómo
+  // se calcula» (ⓘ); la tabla ocupa el resto de la ventana y muestra las filas que caben.
+  const extras = ficha ? [...ficha.querySelectorAll('.ficha-sub, .ficha-motivo, .ficha-ayuda')] : [];
+  extras.forEach((el) => el.remove());
+  const info = [formula ? h('p', null, h('strong', null, 'Fórmula: '), formula) : null, ...extras,
+    alcance ? h('p', null, h('strong', null, 'Alcance: '), alcance) : null, nota ? avisoCaja(nota) : null].filter(Boolean);
+  const cabDetalle = h('div', { class: 'detalle-cab' }, ficha, resumen,
+    nota ? avisoBreve(avisoCaja(nota), titulo) : null,
+    info.length ? botonInfo('Cómo se calcula', info, { etiqueta: 'Cómo se calcula' }) : null);
+  abrirModal({ titulo, subtitulo: formula, ancho: 'grande', contenido: h('div', { class: 'detalle-cuerpo' }, cabDetalle, t) });
 }
 
 function abrirRegistro(x) {
@@ -631,8 +707,34 @@ function abrirRegistro(x) {
   const botonOriginal = ctx.esGestion && o.ruta ? h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: async () => {
     try { const url = await app.almacen.urlArchivo(o.ruta); window.open(url, '_blank', 'noopener'); } catch (e) { aviso(e.message, 'error'); }
   } }, 'Abrir archivo original') : null;
-  abrirModal({ titulo: 'Registro de origen', ancho: 'normal', contenido: h('div', null, lista(pares), h('h3', null, 'Trazabilidad'), lista(origen), botonOriginal,
-    !ctx.esGestion && o.ruta ? h('p', { class: 'nota' }, 'El archivo original está disponible para el rol de Gestión.') : null) });
+  // Pantalla única: los campos se agrupan en pestañas (documento, producto, valores, banco y origen) y cada pestaña se
+  // reparte en páginas si no cabe. Ningún campo se omite.
+  const GRUPOS_REGISTRO = [
+    ['Documento', ['Fecha', 'Fecha de corte del inventario', 'Almacén', 'Tipo de documento', 'Serie', 'Número', 'Cliente / proveedor', 'Nombre en el archivo', 'NIT', 'Código del tercero', 'Canal', 'Vendedor', 'Grupo (según la serie)', 'Categoría de compra']],
+    ['Producto', ['Referencia', 'Descripción', 'Talla', 'Color', 'Albarán', 'Línea', 'Unidad', 'Cantidad / unidades', 'Código de barras', 'Existencia']],
+    ['Valores', ['Valor sin IVA', 'IVA', 'Total del documento (archivo)', 'Base del documento (archivo por documento)', 'Suma del detalle', 'Diferencia detalle − documento', 'Valoración del inventario', 'Valoración ÷ existencia (promedio calculado)']],
+    ['Banco', ['Banco', 'Cuenta', 'Período del extracto', 'Saldo inicial', 'Saldo final', 'Página del saldo inicial', 'Página del saldo final']],
+  ];
+  const usados = new Set();
+  const grupos = GRUPOS_REGISTRO.map(([n, claves]) => {
+    const ps = pares.filter(([k]) => claves.includes(k));
+    ps.forEach((p) => usados.add(p));
+    return [n, ps];
+  });
+  const otros = pares.filter((p) => !usados.has(p));
+  if (otros.length) grupos[0][1].push(...otros);
+  const secciones = [...grupos.filter(([, ps]) => ps.length).map(([n, ps]) => [n, [lista(ps)]]),
+    ['Origen', [lista(origen), botonOriginal, !ctx.esGestion && o.ruta ? h('p', { class: 'nota' }, 'El archivo original está disponible para el rol de Gestión.') : null].filter(Boolean)]];
+  const paneles = secciones.map(([, nodos]) => h('div', { class: 'registro-panel', role: 'tabpanel' }, h('div', { class: 'registro-hoja' }, nodos)));
+  const botones = secciones.map(([n], i) => h('button', { type: 'button', role: 'tab', class: 'pantalla-pestana', 'aria-selected': 'false', onclick: () => mostrar(i) }, n));
+  function mostrar(i) {
+    paneles.forEach((p, k) => { p.hidden = k !== i; });
+    botones.forEach((b, k) => { b.setAttribute('aria-selected', String(k === i)); b.classList.toggle('activa', k === i); b.tabIndex = k === i ? 0 : -1; });
+    requestAnimationFrame(() => paginarHijos(paneles[i]));
+  }
+  abrirModal({ titulo: 'Registro de origen', ancho: 'normal', ajustado: true, contenido: h('div', { class: 'registro' },
+    h('div', { class: 'pantalla-pestanas', role: 'tablist', 'aria-label': 'Grupos de datos del registro' }, botones), paneles) });
+  mostrar(0);
 }
 
 export { formatear };

@@ -71,6 +71,8 @@ export function render(raiz, ctx) {
   const ncAnt = itAnt ? itAnt.filter((x) => x.tipoDoc === 'nota_credito').reduce((a, x) => a + x.valor, 0) : null;
   const etiquetaComp = comp.anterior ? `vs ${rangoTexto(comp.anterior)}` : '';
 
+  // Pantalla única: la línea elegida se consulta en cuatro informes (pestañas): cifras y evolución, productos,
+  // clientes y cantidades por unidad. El selector «Ver línea» está en el primero.
   const bloque = tarjeta(`Línea: ${sel.nombre}`, opc({ id: 'sec-linea', acciones: selector({ etiqueta: 'Ver línea', opciones: rkL.map((r) => ({ id: r.id, nombre: r.nombre })), valor: lineaSel, todos: null, alCambiar: (v) => { lineaSel = v; ctx.setFiltros({}); } }) }),
     h('div', { class: 'kpis' },
       kpi({ titulo: 'Ventas netas de la línea', valor: sel.valor, color: 'ventas', variacion: variacion(sel.valor, vAnt), etiquetaComparacion: etiquetaComp,
@@ -89,26 +91,25 @@ export function render(raiz, ctx) {
 
   const rkP = ranking(itL, (x) => x.referencia, (x) => `${x.referencia} · ${x.descripcion}`);
   const rkC = ranking(itL, (x) => x.terceroId, (x) => x.tercero);
-  bloque.appendChild(h('div', { class: 'rejilla-2' },
-    h('div', null, h('h3', null, 'Productos principales'),
+  raiz.appendChild(bloque);
+  raiz.appendChild(tarjeta(`Productos principales – ${sel.nombre}`, opc({ corto: 'Productos de la línea' }),
       graficoRanking({ id: 'lineas-productos', titulo: `Ventas netas por producto – ${sel.nombre}`, filas: rkP, color: colorCategoria(sel.nombre, 0), ejeX: 'Producto', nombreResto: 'Demás productos', serie: 'Ventas netas',
         alClic: (p) => ctx.detalle({ titulo: `Documentos de ${p.nombre}`, formula: 'Líneas de venta del producto', columnas: COLS_VENTAS_LINEA, filas: p.items, nombre: 'producto' }) }),
       tabla({ leyenda: 'Productos de la línea', columnas: [
       { id: 'nombre', titulo: 'Producto' }, { id: 'unidad', titulo: 'Unidad', valor: (p) => [...new Set(p.items.map((x) => x.unidad))].join(', ') },
       { id: 'cant', titulo: 'Cantidad neta', tipo: 'numero', total: false, valor: (p) => (new Set(p.items.map((x) => x.unidad)).size === 1 ? p.items.reduce((a, x) => a + (x.cantidad || 0), 0) : null) },
       { id: 'valor', titulo: 'Ventas netas', tipo: 'moneda' }, { id: 'part', titulo: 'Participación', tipo: 'pct' }],
-    filas: rkP, alClic: (p) => ctx.detalle({ titulo: `Documentos de ${p.nombre}`, formula: 'Líneas de venta del producto', columnas: COLS_VENTAS_LINEA, filas: p.items, nombre: 'producto' }) })),
-    h('div', null, h('h3', null, 'Clientes principales'),
+    filas: rkP, alClic: (p) => ctx.detalle({ titulo: `Documentos de ${p.nombre}`, formula: 'Líneas de venta del producto', columnas: COLS_VENTAS_LINEA, filas: p.items, nombre: 'producto' }) })));
+  raiz.appendChild(tarjeta(`Clientes principales – ${sel.nombre}`, opc({ corto: 'Clientes de la línea' }),
       graficoRanking({ id: 'lineas-clientes', titulo: `Ventas netas por cliente – ${sel.nombre}`, filas: rkC, color: colorCategoria(sel.nombre, 0), ejeX: 'Cliente', nombreResto: 'Demás clientes', serie: 'Ventas netas',
         alClic: (p) => ctx.detalle({ titulo: `Compras de ${p.nombre} en ${sel.nombre}`, formula: 'Líneas de venta del cliente en la línea', columnas: COLS_VENTAS_LINEA, filas: p.items, nombre: 'cliente_linea' }) }),
       tabla({ leyenda: 'Clientes de la línea', columnas: [
       { id: 'nombre', titulo: 'Cliente' }, { id: 'valor', titulo: 'Ventas netas', tipo: 'moneda' }, { id: 'part', titulo: 'Participación', tipo: 'pct' }],
-    filas: rkC, alClic: (p) => ctx.detalle({ titulo: `Compras de ${p.nombre} en ${sel.nombre}`, formula: 'Líneas de venta del cliente en la línea', columnas: COLS_VENTAS_LINEA, filas: p.items, nombre: 'cliente_linea' }) }))));
+    filas: rkC, alClic: (p) => ctx.detalle({ titulo: `Compras de ${p.nombre} en ${sel.nombre}`, formula: 'Líneas de venta del cliente en la línea', columnas: COLS_VENTAS_LINEA, filas: p.items, nombre: 'cliente_linea' }) })));
 
   const unidades = cantidadesPorUnidad(itL);
-  bloque.appendChild(h('div', null, h('h3', null, 'Cantidades por unidad de medida'), h('p', { class: 'nota' }, 'Las cantidades de unidades distintas no se suman entre sí.'),
+  raiz.appendChild(tarjeta(`Cantidades por unidad de medida – ${sel.nombre}`, opc({ corto: 'Cantidades por unidad', nota: 'Las cantidades de unidades distintas no se suman entre sí.' }),
     tabla({ buscar: false, totales: false, columnas: [{ id: 'unidad', titulo: 'Unidad' }, { id: 'vendidas', titulo: 'Vendidas', tipo: 'numero' }, { id: 'devueltas', titulo: 'Devueltas', tipo: 'numero' }, { id: 'netas', titulo: 'Netas', tipo: 'numero' }], filas: unidades })));
-  raiz.appendChild(bloque);
 
   // ---- Comparación por año (todas las líneas)
   const anios = [...new Set(m.ventas.lineas.map((x) => x.fecha.slice(0, 4)))].sort();

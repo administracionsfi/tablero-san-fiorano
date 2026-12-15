@@ -4,7 +4,9 @@
 // principales clientes y proveedores, alertas), que responde a todos los filtros. Las cifras no se repiten en tarjetas.
 import { h } from '../util/dom.js';
 import { variacion, fecha, monedaCorta, pct } from '../util/formato.js';
-import { kpi, tarjeta, opc, vacio, tabla, avisoCaja, zonaTitulo } from '../ui/componentes.js';
+import { kpi, tarjeta, opc, vacio, tabla, avisoCaja, zonaTitulo, abrirModal } from '../ui/componentes.js';
+import { botonInfo, paginarHijos } from '../ui/pantalla.js';
+import { icono } from '../ui/iconos.js';
 import { grafico, COLORES, colorCategoria, leyendaCobertura } from '../ui/graficos.js';
 import { FILTROS_VACIOS, saldosAlCierre, textoCuentasSinCorte, ranking, mesesDeRango, serieMensual, agrupar, pasaFecha, textosGrupo, coberturaCompras } from '../modelo/consultas.js';
 import { GRUPOS_COMPRA } from '../modelo/config_defecto.js';
@@ -61,30 +63,38 @@ export function render(raiz, ctx) {
     const compSin = k.mcAnt && k.cc.items.length ? comparabilidadSinDetalle(m, k.rc, k.pc.anterior, k.mc, k.mcAnt, undefined, g) : null;
     const sub = [periodoTxt(k.rc), k.cc.items.length ? `Incluye ajustes (devoluciones y notas) por ${monedaCorta(k.mc.ajustes)}.` : null,
       k.pc.motivo ? `Comparación: ${k.pc.motivo}.` : null, compSin ? `Comparación: ${compSin.texto}` : null].filter(Boolean).join(' ');
-    return kpi({ titulo: g === 'compras' ? 'Compras' : g === 'gastos' ? 'Gastos' : 'Compras sin grupo', valor: v, color: g === 'sin_grupo' ? 'neutro' : g, icono: g === 'sin_grupo' ? 'compras' : null,
+    return kpi({ titulo: g === 'compras' ? 'Compras' : g === 'gastos' ? 'Gastos' : 'Compras sin grupo', valor: v,
+      navegar: () => ctx.irA(g === 'gastos' ? 'gastos' : 'compras'), destino: g === 'gastos' ? 'Gastos' : 'Compras', color: g === 'sin_grupo' ? 'neutro' : g, icono: g === 'sin_grupo' ? 'compras' : null,
       motivo: `Sin ${T.nombre} publicados en el período`,
       variacion: v !== null ? variacion(v, k.mcAnt ? k.mcAnt.netas : null) : null, etiquetaComparacion: k.etiqueta,
       sub: sub || null, ayuda: AYUDA[g],
       alClic: k.cc.items.length ? () => ctx.detalle({ titulo: `${T.netas} sin IVA — ${anio ? `año ${anio}` : 'todo el período'}`, formula: `Σ importe sin IVA por referencia + documentos sin detalle + ajustes (negativos), de las series del grupo «${GRUPOS_COMPRA[g]}»`, columnas: COLS_COMPRAS_ITEM, filas: k.cc.items, nombre: `${g}_netos_anual`, filtros: fA, alcance }) : null });
   };
   const tarjetas = [
-    kpi({ titulo: 'Ventas', valor: kvA?.netas ?? null, motivo: motivoVA || 'Sin ventas en el período', color: 'ventas',
+    kpi({ titulo: 'Ventas', valor: kvA?.netas ?? null, navegar: () => ctx.irA('ventas'), destino: 'Ventas', motivo: motivoVA || 'Sin ventas en el período', color: 'ventas',
       variacion: kvA ? variacion(kvA.netas, cA.mvAnt?.netas ?? null) : null, etiquetaComparacion: cA.etiquetaV,
       sub: [periodoTxt(cA.rv), cA.motivoV ? `Comparación: ${cA.motivoV}.` : null].filter(Boolean).join(' ') || null, ayuda: `Ventas netas sin IVA. ${AYUDA.ventas}`,
       alClic: () => ctx.detalle({ titulo: `Ventas netas sin IVA — ${anio ? `año ${anio}` : 'todo el período'}`, formula: 'Σ base sin IVA de facturas + notas crédito (negativas)', columnas: COLS_VENTAS_DOC, filas: cA.cv.items, nombre: 'ventas_netas_anual', filtros: fA, alcance }) }),
     ...gruposA.map(tarjetaGrupo),
-    kpi({ titulo: 'Bancos', valor: saldoA.total, color: 'bancos', motivo: motivoSaldo(m, saldoA),
+    kpi({ titulo: 'Bancos', valor: saldoA.total, color: 'bancos', navegar: () => ctx.irA('bancos'), destino: 'Bancos', motivo: motivoSaldo(m, saldoA),
       marca: saldoA.total !== null ? `Corte ${fecha(saldoA.fecha)}` : saldoA.cuentas.length ? 'Cortes distintos' : null,
       sub: saldoA.total !== null ? `Saldo al ${fecha(saldoA.fecha)}. ${textoCuentasSinCorte(saldoA) || `${saldoA.cuentas.length} cuenta(s).`}` : null,
       ayuda: AYUDA.bancos,
       alClic: saldoA.cuentas.length ? () => ctx.detalle({ titulo: 'Saldos al cierre por cuenta', formula: `Último extracto de cada cuenta con corte en o antes del ${anio ? `31/12/${anio}` : 'último dato'}`, columnas: COLS_EXTRACTOS, filas: saldoA.cuentas, nombre: 'saldos_cierre_anual', filtros: fA, alcance }) : null }),
-    kpi({ titulo: 'Devoluciones / NC', valor: kvA ? kvA.nc : null, motivo: motivoVA || 'Sin ventas en el período', color: 'nc',
+    kpi({ titulo: 'Devoluciones / NC', valor: kvA ? kvA.nc : null, navegar: () => ctx.irA('ventas', { seccion: 'nc' }), destino: 'Ventas, en devoluciones y notas crédito', motivo: motivoVA || 'Sin ventas en el período', color: 'nc',
       variacion: kvA ? variacion(kvA.nc, cA.mvAnt?.nc ?? null, { magnitud: true }) : null, etiquetaComparacion: cA.etiquetaV,
       sub: kvA?.pctNc != null ? `${pct(kvA.pctNc)} de las ventas brutas · ${kvA.notas.toLocaleString('es-CO')} documentos` : null, ayuda: AYUDA.nc,
       alClic: () => ctx.detalle({ titulo: `Notas crédito de ventas — ${anio ? `año ${anio}` : 'todo el período'}`, formula: 'Documentos de series configuradas como nota crédito', columnas: COLS_VENTAS_DOC, filas: cA.cv.items.filter((x) => x.tipoDoc === 'nota_credito'), nombre: 'notas_credito_anual', filtros: fA, alcance }) }),
   ];
-  raiz.appendChild(h('section', { class: 'zona-resumen', 'aria-label': 'Resumen anual' },
-    zonaTitulo('Resumen anual', `${anio || 'todo el período'} · solo cambia con el año; pulse una tarjeta para ver su detalle`),
+  // Pantalla única: cada tarjeta abre su sección; la ficha de cada cifra (variación, período, fórmula) y el acceso a los
+  // documentos que la componen quedan en el botón ⓘ «Cifras del resumen anual» del encabezado.
+  const fichas = () => [
+    h('p', { class: 'nota' }, `Resumen anual ${anio || 'de todo el período'}: solo cambia con el año (no con el mes, las fechas ni los demás filtros). Pulse una tarjeta para abrir su sección.`),
+    ...tarjetas.map((t) => h('div', { class: 'ficha-resumen' }, t.ficha(),
+      t.verDetalle ? h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: t.verDetalle }, `Ver documentos de ${t.titulo}`) : null))];
+  raiz.querySelector(':scope > .vista-cab').appendChild(botonInfo('Cifras del resumen anual', fichas, { etiqueta: 'Fichas de las cifras del resumen anual' }));
+  raiz.appendChild(h('section', { class: 'zona-resumen', 'aria-label': `Resumen anual ${anio || 'de todo el período'}` },
+    zonaTitulo('Resumen anual', `${anio || 'todo el período'} · solo cambia con el año; pulse una tarjeta para abrir su sección`),
     h('div', { class: 'kpis kpis-resumen' }, tarjetas)));
   // (La barra de filtros se ubica aquí: ver ubicarBarra en main.js.)
 
@@ -112,7 +122,7 @@ export function render(raiz, ctx) {
       ? leyendasG[0]?.[1] && `${f.grupo ? TG.titulo : 'Compras y gastos'} — ${leyendasG[0][1]}`
       : leyendasG.filter(([, l]) => l).map(([g, l]) => `${textosGrupo(g).titulo} — ${l}`).join(' ');
     const series = [{ nombre: 'Ventas netas', datos: sv.map((s) => s.valor), color: COLORES.ventas }, ...seriesGrupo];
-    fila2.appendChild(tarjeta('Evolución mensual', grafico({
+    fila2.appendChild(tarjeta('Evolución mensual', opc({ ranura: 'a' }), grafico({
       id: 'resumen-evolucion', tipoInicial: 'lineas',
       titulo: `${series.map((s) => s.nombre).join(', ').replace(/, ([^,]*)$/, ' y $1')} por mes, sin IVA`, etiquetas: etiquetasMes(meses), series,
       motivoTorta: 'La torta no aplica: ventas, compras y gastos son indicadores distintos, no partes de un mismo total. Use «Barras» o «Líneas con puntos».',
@@ -129,11 +139,11 @@ export function render(raiz, ctx) {
   // ---- Participación por línea / canal
   if (m.ventas.tieneDetalle && c.cv.disponible) {
     const lin = consultarLineas(ctx);
-    fila2.appendChild(tarjeta('Ventas por línea', lin));
+    fila2.appendChild(tarjeta('Ventas por línea', opc({ ranura: 'b' }), lin));
   } else {
     const porCanal = [...agrupar(c.cv.items, (x) => x.canal).values()].sort((a, b) => b.valor - a.valor);
     const tot = porCanal.reduce((a, x) => a + x.valor, 0);
-    fila2.appendChild(tarjeta('Ventas por línea',
+    fila2.appendChild(tarjeta('Ventas por línea', opc({ ranura: 'b' }),
       avisoCaja('No disponible: el archivo de ventas cargado no trae producto ni línea. Se activará al cargar las ventas por artículo.', 'info'),
       h('h3', { class: 'subtitulo' }, 'Mientras tanto: ventas netas por canal'),
       grafico({ id: 'resumen-canal', titulo: 'Ventas netas por canal', etiquetas: porCanal.map((x) => x.k), horizontal: true, alto: 60 + porCanal.length * 34, ejeX: 'Canal',
@@ -154,13 +164,13 @@ export function render(raiz, ctx) {
     { id: 'pos', titulo: '#', tipo: 'numero', total: false }, { id: 'nombre', titulo: t },
     { id: 'valor', titulo: 'Valor sin IVA', tipo: 'moneda', total: false }, { id: 'part', titulo: 'Participación', tipo: 'pct' }];
   raiz.appendChild(h('div', { class: 'rejilla-2' },
-    tarjeta('Principales clientes', opc({ acciones: h('button', { type: 'button', class: 'btn-enlace', onclick: () => ctx.irA('ventas', { seccion: 'clientes' }) }, 'Ver todos') }),
+    tarjeta('Principales clientes', opc({ ranura: 'a', acciones: h('button', { type: 'button', class: 'btn-enlace', onclick: () => ctx.irA('ventas', { seccion: 'clientes' }) }, 'Ver todos') }),
       rkC.length ? [graficoRanking({ id: 'resumen-clientes', titulo: 'Ventas netas de los 5 principales clientes', filas: rkCTodos, top: 5, color: COLORES.ventas, ejeX: 'Cliente', nombreResto: 'Demás clientes', serie: 'Ventas netas', alClic: detCliente }),
         tabla({ columnas: colsRk('Cliente'), filas: rkC, buscar: false, totales: false, porPagina: 5, leyenda: 'Principales clientes',
         alClic: detCliente })]
         : vacio(c.cv.disponible ? 'Sin ventas en el período.' : c.cv.motivo)),
     // «Ver todos» lleva a la sección del grupo; con compras y gastos juntos, a cada una de las dos.
-    tarjeta(`Principales proveedores (${TG.nombre})`, opc({ acciones: f.grupo
+    tarjeta(`Principales proveedores (${TG.nombre})`, opc({ ranura: 'b', corto: 'Principales proveedores', acciones: f.grupo
       ? h('button', { type: 'button', class: 'btn-enlace', onclick: () => ctx.irA(ctx.vistaDeGrupo(f.grupo), { seccion: 'proveedores' }) }, 'Ver todos')
       : h('span', null, 'Ver todos en ', h('button', { type: 'button', class: 'btn-enlace', onclick: () => ctx.irA('compras', { seccion: 'proveedores' }) }, 'Compras'), ' · ',
         h('button', { type: 'button', class: 'btn-enlace', onclick: () => ctx.irA('gastos', { seccion: 'proveedores' }) }, 'Gastos')) }),
@@ -169,10 +179,23 @@ export function render(raiz, ctx) {
         alClic: detProveedor })]
         : vacio('Sin compras en el período.'))));
 
-  // ---- Alertas
+  // ---- Alertas: aviso breve en el encabezado («n alertas»); al pulsarlo, la lista (por páginas) con la regla de cada
+  // una y el acceso a revisarla. Así las alertas no ocupan el espacio de las gráficas.
   const alertas = calcularAlertas(m, f, ctx.config, ctx.calidad());
-  raiz.appendChild(tarjeta('Alertas relevantes', opc({ nota: NOTA_ALERTAS, acciones: h('button', { type: 'button', class: 'btn-enlace', onclick: () => ctx.irA('calidad') }, `Ver todas (${alertas.length})`) }),
-    alertas.length ? h('ul', { class: 'alertas' }, alertas.slice(0, 6).map((a) => itemAlerta(a, ctx))) : vacio('Ninguna regla de alerta se activa con los filtros actuales.')));
+  const altas = alertas.filter((a) => a.nivel === 'alta').length;
+  const abrirAlertas = () => {
+    const lista = h('div', { class: 'info-lista' },
+      h('p', { class: 'nota' }, NOTA_ALERTAS),
+      alertas.length ? h('ul', { class: 'alertas' }, alertas.map((a) => itemAlerta(a, ctx))) : vacio('Ninguna regla de alerta se activa con los filtros actuales.'),
+      h('div', { class: 'acciones' }, h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: () => ctx.irA('calidad') }, 'Ver en Calidad y alertas')));
+    abrirModal({ titulo: `Alertas relevantes (${alertas.length})`, ancho: 'normal', ajustado: true, contenido: lista });
+    requestAnimationFrame(() => paginarHijos(lista));
+  };
+  raiz.querySelector(':scope > .vista-cab').appendChild(h('button', {
+    type: 'button', class: `aviso-breve ${alertas.length ? 'aviso-breve-aviso' : 'aviso-breve-ok'} aviso-alertas`, onclick: abrirAlertas,
+    'aria-label': `${alertas.length} alertas relevantes${altas ? `, ${altas} de nivel alto` : ''}. Ver la lista`,
+  }, icono('alerta', { clase: 'icono aviso-breve-icono', grosor: 2 }),
+  h('span', { class: 'aviso-breve-texto' }, alertas.length ? `${alertas.length} alerta${alertas.length === 1 ? '' : 's'}${altas ? ` · ${altas} alta${altas === 1 ? '' : 's'}` : ''}` : 'Sin alertas')));
 }
 
 export function itemAlerta(a, ctx) {

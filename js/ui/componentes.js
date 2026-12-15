@@ -75,7 +75,9 @@ function fichaKpi({ titulo, principal, completo, nd, motivo, sub, variacion, eti
     ayuda ? h('p', { class: 'ficha-ayuda' }, h('strong', null, 'Cómo se calcula: '), ayuda) : null);
 }
 
-export function kpi({ titulo, valor, tipo = 'moneda', motivo, sub, variacion, etiquetaComparacion, textoVar = null, color = 'neutro', alClic, ayuda, compacto = true, icono: nombreIcono = null, marca = null }) {
+// navegar / destino: la tarjeta es un acceso a otra sección (resumen ejecutivo): al pulsarla se abre esa sección; su
+// ficha (cifra completa, variación, período y fórmula) queda disponible con tarjeta.ficha() (botón ⓘ del resumen).
+export function kpi({ titulo, valor, tipo = 'moneda', motivo, sub, variacion, etiquetaComparacion, textoVar = null, color = 'neutro', alClic, ayuda, compacto = true, icono: nombreIcono = null, marca = null, navegar = null, destino = '' }) {
   const nd = !esNum(valor);
   const principal = nd ? '—' : (tipo === 'moneda' && compacto ? monedaCorta(valor) : formatear(tipo, valor));
   // Cifra completa en pesos (en la ficha y en el título emergente).
@@ -83,6 +85,22 @@ export function kpi({ titulo, valor, tipo = 'moneda', motivo, sub, variacion, et
   const datosFicha = { titulo, principal, completo, nd, motivo, sub, variacion, etiquetaComparacion, textoVar, tipo, ayuda, color };
   const varLector = variacion && variacion.abs !== null ? textoVariacionLector(variacion, { tipo, textoVar }) : '';
   const conDetalle = alClic && !nd;
+  if (navegar) {
+    const emergenteNav = [nd ? `No disponible${motivo ? `: ${motivo}` : ''}` : (completo || principal),
+      varLector ? `${varLector}${etiquetaComparacion ? ` · ${etiquetaComparacion}` : ''}` : '', `Pulse para abrir ${destino}`].filter(Boolean).join('\n');
+    const b = h('button', {
+      type: 'button', class: `kpi kpi-${color} kpi-acceso${nd ? ' kpi-sin-dato' : ''}`, onclick: navegar, title: emergenteNav,
+      'aria-label': `${titulo}: ${nd ? `no disponible${motivo ? ` (${motivo})` : ''}` : (completo || principal)}.${varLector ? ` ${varLector}.` : ''} Abrir ${destino}`,
+    },
+    h('span', { class: 'kpi-cab', 'aria-hidden': 'true' }, icono(nombreIcono || ICONO_COLOR[color] || ICONO_TIPO[tipo] || 'cifra', { clase: 'kpi-icono' }), h('span', { class: 'kpi-titulo' }, titulo)),
+    h('strong', { class: 'kpi-valor', 'aria-hidden': 'true' }, principal),
+    marca ? h('span', { class: 'kpi-marca', 'aria-hidden': 'true' }, marca) : null);
+    b.ficha = () => fichaKpi(datosFicha);
+    b.titulo = titulo;
+    // Detalle que compone la cifra (documentos), con su ficha arriba: se abre desde la información del resumen.
+    b.verDetalle = conDetalle ? () => { fichaPendiente = fichaKpi(datosFicha); try { alClic(); } finally { fichaPendiente = null; } } : null;
+    return b;
+  }
   const clic = () => {
     if (conDetalle) {
       fichaPendiente = fichaKpi(datosFicha);
@@ -169,7 +187,9 @@ export function indiceSecciones(items) {
 
 export function tarjeta(titulo, ...contenido) {
   const opciones = contenido[0] && contenido[0].__opciones ? contenido.shift() : {};
-  const sec = h('section', { class: `tarjeta ${opciones.clase || ''}`, id: opciones.id || null },
+  // corto: nombre de la pestaña del informe (pantalla única); ranura: columna del resumen ejecutivo (1 o 2).
+  const datos = Object.fromEntries(Object.entries({ corto: opciones.corto, ranura: opciones.ranura }).filter(([, v]) => v));
+  const sec = h('section', { class: `tarjeta ${opciones.clase || ''}`, id: opciones.id || null, dataset: datos },
     titulo ? h('div', { class: 'tarjeta-cab' }, h('h2', null, titulo), opciones.acciones || null) : null,
     opciones.nota ? h('p', { class: 'nota' }, opciones.nota) : null,
     ...contenido);
@@ -230,13 +250,24 @@ const claseCelda = (c) => [NUMERICAS.includes(c.tipo) ? 'num' : '', c.clase || '
 const textoOrden = (c, dir) => (c.tipo === 'fecha' ? (dir === 'desc' ? 'más reciente primero' : 'más antigua primero')
   : NUMERICAS.includes(c.tipo) ? (dir === 'desc' ? 'de mayor a menor' : 'de menor a mayor') : (dir === 'asc' ? 'A → Z' : 'Z → A'));
 
+// Tabla ajustada (pantalla única): dentro de un informe del escenario o de una ventana grande, la tabla ocupa el alto
+// disponible y muestra tantas filas por página como caben (se recalcula al cambiar el tamaño). Si sus columnas no caben
+// a lo ancho, se muestran por grupos («Columnas 1 de 3»), conservando siempre la columna principal: no hay
+// desplazamiento horizontal. Los textos largos se acortan con «…» y el texto completo queda en el título emergente,
+// en el registro de origen y en la descarga.
+const SEL_AJUSTE = '.panel-cuerpo, .modal-grande .modal-cuerpo';
+
 export function tabla(opciones) {
   const { columnas, filas, porPagina = 15, buscar = true, ordenInicial = null, alClic = null, totales = true, vacioTexto = 'Sin registros para los filtros seleccionados.',
     leyenda = '', acciones = null, ocultarVacias = false, alDescargar = null, alFiltrar = null, resumenMovil = 0, busquedaInicial = '', etiquetaFila = null } = opciones;
   const estado = { q: normalizarTexto(busquedaInicial), orden: ordenInicial, pagina: 0 };
+  // Ajuste al espacio: filas por página y grupo de columnas visibles.
+  const ajuste = { activo: false, filas: porPagina, grupo: 0, grupos: null, ancho: 0, alto: 0 };
+  const tamPagina = () => (ajuste.activo ? ajuste.filas : porPagina);
   const todas = columnas.map((c) => ({ total: ['moneda', 'numero'].includes(c.tipo), ...c, val: c.valor || ((f) => f[c.id]) }));
   const ocultas = ocultarVacias && filas.length ? todas.filter((c) => filas.every((f) => sinValor(c.val(f)))) : [];
   const cols = todas.filter((c) => !ocultas.includes(c));
+  let colsVis = cols;
   if (estado.orden && !cols.some((c) => c.id === estado.orden.id)) estado.orden = null;
   const contenedor = h('div', { class: 'tabla-bloque' });
   const idTabla = nuevoId('tabla');
@@ -258,13 +289,16 @@ export function tabla(opciones) {
         h('span', { class: 'barra-pista', 'aria-hidden': 'true' }, h('span', { class: 'barra-relleno', style: `width:${Math.max(2, (v / max) * 100).toFixed(1)}%` })),
         h('span', { class: 'barra-cifra' }, contenido));
     }
+    const texto = (typeof contenido === 'string' ? contenido : contenido?.textContent || '').trim();
     if (c === colAccion) {
-      const texto = (typeof contenido === 'string' ? contenido : contenido?.textContent || '').trim();
       // Sin manejador propio: el clic (o Intro y Espacio) sube a la fila, que abre el detalle una sola vez.
       contenido = h('button', { type: 'button', class: 'celda-accion', 'aria-label': etiquetaFila ? etiquetaFila(f) : (texto ? `Ver detalle: ${texto}` : 'Ver detalle') }, contenido);
+    } else if (typeof contenido === 'string' && !NUMERICAS.includes(c.tipo)) {
+      contenido = h('span', { class: 'celda-txt' }, contenido);
     }
     const signo = c.signo === true ? Number(v) : typeof c.signo === 'function' ? c.signo(v, f) : null;
-    return h('td', { class: [claseCelda(c), sinValor(v) ? '' : claseSigno(signo)].filter(Boolean).join(' '), 'data-titulo': c.titulo }, contenido);
+    // Texto completo en el título emergente (la tabla ajustada acorta los textos largos).
+    return h('td', { class: [claseCelda(c), sinValor(v) ? '' : claseSigno(signo)].filter(Boolean).join(' '), 'data-titulo': c.titulo, title: texto.length > 24 ? texto : null }, contenido);
   };
 
   const barra = h('div', { class: 'tabla-barra' });
@@ -290,6 +324,19 @@ export function tabla(opciones) {
   }
   const conteo = h('span', { class: 'tabla-conteo', 'aria-live': 'polite' });
   barra.appendChild(conteo);
+  // Grupos de columnas (cuando no caben a lo ancho).
+  const txtCols = h('span', { class: 'tabla-cols-texto' });
+  const colAnt = h('button', { type: 'button', class: 'btn-icono btn-cols', 'aria-label': 'Columnas anteriores', onclick: () => cambiarGrupo(-1) }, '‹');
+  const colSig = h('button', { type: 'button', class: 'btn-icono btn-cols', 'aria-label': 'Columnas siguientes', onclick: () => cambiarGrupo(1) }, '›');
+  const colPag = h('span', { class: 'tabla-cols', role: 'group', 'aria-label': 'Grupos de columnas', hidden: true }, colAnt, txtCols, colSig);
+  barra.appendChild(colPag);
+  function cambiarGrupo(d) {
+    if (!ajuste.grupos) return;
+    ajuste.grupo = Math.max(0, Math.min(ajuste.grupos.length - 1, ajuste.grupo + d));
+    colsVis = ajuste.grupos[ajuste.grupo];
+    pintar();
+    ajustarFilas();
+  }
   const botonDescarga = alDescargar ? h('button', { type: 'button', class: 'btn btn-sec btn-peq', disabled: !filas.length,
     onclick: () => alDescargar(filtradas().map((i) => filas[i]), { busqueda: entrada?.value.trim() || '' }) }, 'Descargar Excel') : null;
   if (acciones || botonDescarga) barra.appendChild(h('div', { class: 'tabla-acciones' }, acciones, botonDescarga));
@@ -318,10 +365,18 @@ export function tabla(opciones) {
 
   function pintar() {
     const idx = filtradas();
-    const resumido = !!mq?.matches && idx.length > resumenMovil;
-    const paginas = resumido ? 1 : Math.max(1, Math.ceil(idx.length / porPagina));
+    const pp = tamPagina();
+    const resumido = !ajuste.activo && !!mq?.matches && idx.length > resumenMovil;
+    const paginas = resumido ? 1 : Math.max(1, Math.ceil(idx.length / pp));
     if (estado.pagina >= paginas) estado.pagina = paginas - 1;
-    const vista = resumido ? idx.slice(0, resumenMovil) : idx.slice(estado.pagina * porPagina, (estado.pagina + 1) * porPagina);
+    const vista = resumido ? idx.slice(0, resumenMovil) : idx.slice(estado.pagina * pp, (estado.pagina + 1) * pp);
+    const cols = colsVis;
+    if (ajuste.grupos) {
+      colPag.hidden = false;
+      txtCols.textContent = `Columnas ${ajuste.grupo + 1} de ${ajuste.grupos.length}`;
+      colAnt.disabled = ajuste.grupo === 0;
+      colSig.disabled = ajuste.grupo >= ajuste.grupos.length - 1;
+    } else colPag.hidden = true;
     const n = idx.length.toLocaleString('es-CO');
     conteo.textContent = resumido ? `${resumenMovil} de ${n} registros` : `${n} registro${idx.length === 1 ? '' : 's'}`;
     if (selOrden) selOrden.value = estado.orden ? `${estado.orden.id}|${estado.orden.dir}` : '';
@@ -365,16 +420,86 @@ export function tabla(opciones) {
         contenido: tabla({ ...opciones, acciones: null, resumenMovil: 0, ordenInicial: estado.orden, busquedaInicial: entrada?.value || '' }) }) },
       `Ver los ${n} registros`));
     } else if (paginas > 1) {
+      const desde = estado.pagina * pp + 1;
+      const hasta = Math.min(idx.length, (estado.pagina + 1) * pp);
       pie.append(
         h('button', { type: 'button', class: 'btn btn-sec btn-peq', disabled: estado.pagina === 0, onclick: () => { estado.pagina--; pintar(); } }, '← Anterior'),
-        h('span', { class: 'tabla-pag' }, `Página ${estado.pagina + 1} de ${paginas}`),
+        h('span', { class: 'tabla-pag' }, `Página ${estado.pagina + 1} de ${paginas}`, h('span', { class: 'tabla-pag-rango' }, ` · ${desde.toLocaleString('es-CO')}–${hasta.toLocaleString('es-CO')}`)),
         h('button', { type: 'button', class: 'btn btn-sec btn-peq', disabled: estado.pagina >= paginas - 1, onclick: () => { estado.pagina++; pintar(); } }, 'Siguiente →'));
     }
     // Otra página u otro orden pueden cambiar el ancho de la tabla (ajustarAncho se define antes de la primera llamada).
-    if (envoltura.isConnected) ajustarAncho();
+    if (envoltura.isConnected && !ajuste.activo) ajustarAncho();
+  }
+
+  // ---- Ajuste al espacio disponible (tabla dentro de un informe o de una ventana grande)
+  // Columnas: se mide el ancho natural de cada una (con todas a la vista) y se arman grupos que caben, empezando cada
+  // grupo (salvo el primero) por la columna principal.
+  function gruposDeColumnas(anchoDisp) {
+    colsVis = cols;
+    pintar();
+    const t = envoltura.querySelector('table');
+    if (!t || t.offsetWidth <= anchoDisp + 1) return null;
+    const ths = [...t.tHead.rows[0].cells];
+    const W = new Map(cols.map((c, i) => [c, Math.ceil(ths[i]?.getBoundingClientRect().width || 80)]));
+    const fija = colAccion || cols.find((c) => c.principal) || cols.find((c) => !NUMERICAS.includes(c.tipo) && c.tipo !== 'fecha') || cols[0];
+    const grupos = [];
+    let resto = [...cols];
+    while (resto.length) {
+      const g = [];
+      let w = 0;
+      if (grupos.length && !resto.includes(fija)) { g.push(fija); w += W.get(fija); }
+      for (const c of [...resto]) {
+        if (g.length > (g.includes(fija) && grupos.length ? 1 : 0) && w + W.get(c) > anchoDisp) break;
+        g.push(c); w += W.get(c); resto = resto.filter((x) => x !== c);
+      }
+      grupos.push(cols.filter((c) => g.includes(c)));
+    }
+    return grupos.length > 1 ? grupos : null;
+  }
+  // Filas: tantas como caben debajo del encabezado y encima de los totales.
+  function ajustarFilas() {
+    const alto = envoltura.clientHeight;
+    const t = envoltura.querySelector('table');
+    if (!t) return;
+    const cabeza = t.tHead?.offsetHeight || 0;
+    const pieT = t.tFoot?.offsetHeight || 0;
+    const fila = t.tBodies[0]?.rows[0]?.offsetHeight || 32;
+    const primera = estado.pagina * ajuste.filas;
+    const n = Math.max(1, Math.floor((alto - cabeza - pieT - 2) / fila));
+    if (n !== ajuste.filas) { ajuste.filas = n; estado.pagina = Math.floor(primera / n); pintar(); }
+    // Seguridad: filas más altas que la primera (texto en dos líneas) → una fila menos por página.
+    for (let k = 0; k < 10 && ajuste.filas > 1; k++) {
+      const t2 = envoltura.querySelector('table');
+      if (!t2 || t2.offsetHeight <= alto + 1) break;
+      ajuste.filas--; pintar();
+    }
+  }
+  function medir() {
+    if (!contenedor.isConnected || !envoltura.offsetParent) return;
+    const fit = !!contenedor.closest(SEL_AJUSTE);
+    if (fit !== ajuste.activo) {
+      ajuste.activo = fit;
+      contenedor.classList.toggle('tabla-ajustada', fit);
+      if (!fit) { ajuste.grupos = null; colsVis = cols; pintar(); return; }
+    }
+    if (!fit) return;
+    const ancho = envoltura.clientWidth;
+    const alto = envoltura.clientHeight;
+    if (ancho === ajuste.ancho && alto === ajuste.alto) return;
+    const cambioAncho = ancho !== ajuste.ancho;
+    ajuste.ancho = ancho; ajuste.alto = alto;
+    if (cambioAncho) {
+      const previo = ajuste.grupos ? ajuste.grupos[ajuste.grupo][0] : null;
+      ajuste.grupos = gruposDeColumnas(ancho);
+      ajuste.grupo = ajuste.grupos ? Math.max(0, ajuste.grupos.findIndex((g) => g.includes(previo))) : 0;
+      colsVis = ajuste.grupos ? ajuste.grupos[ajuste.grupo] : cols;
+      pintar();
+    }
+    ajustarFilas();
   }
   if (ocultas.length) {
-    contenedor.appendChild(h('p', { class: 'nota' }, `Columnas sin datos en esta selección (no se muestran; no equivalen a cero): ${ocultas.map((c) => c.titulo).join(', ')}.`));
+    const t = `Columnas sin datos en esta selección (no se muestran; no equivalen a cero): ${ocultas.map((c) => c.titulo).join(', ')}.`;
+    contenedor.appendChild(h('p', { class: 'nota tabla-nota', title: t }, t));
   }
   // Encabezado fijo: si la tabla cabe a lo ancho, el contenedor no desplaza (clase cabe-ancho) y el encabezado queda
   // fijo al desplazar la página o la ventana de detalle. Si es más ancha, el contenedor desplaza en ambos sentidos
@@ -384,9 +509,14 @@ export function tabla(opciones) {
     const t = envoltura.querySelector('table');
     envoltura.classList.toggle('cabe-ancho', !!t && t.offsetWidth <= envoltura.clientWidth + 1);
   };
+  let esperaMedir = null;
   if ('ResizeObserver' in window) {
     const ro = new ResizeObserver(() => {
-      if (envoltura.isConnected) { observado = true; ajustarAncho(); } else if (observado) ro.disconnect();
+      if (envoltura.isConnected) {
+        observado = true;
+        cancelAnimationFrame(esperaMedir);
+        esperaMedir = requestAnimationFrame(() => { medir(); if (!ajuste.activo) ajustarAncho(); });
+      } else if (observado) ro.disconnect();
     });
     ro.observe(envoltura);
   }
@@ -424,7 +554,9 @@ document.addEventListener('keydown', (e) => {
 });
 const ENFOCABLES = 'button, [href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
 
-export function abrirModal({ titulo, subtitulo, contenido, ancho = 'normal' }) {
+// Las ventanas caben en la pantalla: la grande ocupa el alto disponible (sus tablas muestran las filas que caben y se
+// paginan); las demás crecen con su contenido hasta ese alto, y las listas largas se reparten en páginas.
+export function abrirModal({ titulo, subtitulo, contenido, ancho = 'normal', ajustado = false }) {
   const previo = document.activeElement;
   const idTitulo = nuevoId('modal-titulo');
   let cerrado = false;
@@ -438,7 +570,7 @@ export function abrirModal({ titulo, subtitulo, contenido, ancho = 'normal' }) {
     actualizarInertes();
     if (previo?.isConnected) previo.focus?.();
   };
-  const caja = h('div', { class: `modal modal-${ancho}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': idTitulo },
+  const caja = h('div', { class: `modal modal-${ancho}${ajustado ? ' modal-ajustado' : ''}`, role: 'dialog', 'aria-modal': 'true', 'aria-labelledby': idTitulo },
     h('div', { class: 'modal-cab' },
       h('div', null, h('h2', { id: idTitulo }, titulo), subtitulo ? h('p', { class: 'nota' }, subtitulo) : null),
       h('button', { type: 'button', class: 'btn-icono', 'aria-label': 'Cerrar', onclick: () => cerrar() }, '✕')),
@@ -460,6 +592,9 @@ export function abrirModal({ titulo, subtitulo, contenido, ancho = 'normal' }) {
   caja.querySelector('button')?.focus();
   return cerrar;
 }
+
+// Cierra todas las ventanas abiertas (al ir a otra sección desde una ventana: alertas, detalle).
+export function cerrarModales() { for (const m of [...pilaModales].reverse()) m.cerrar(); }
 
 export function confirmar(titulo, texto, { aceptar = 'Confirmar', peligro = false } = {}) {
   return new Promise((res) => {
