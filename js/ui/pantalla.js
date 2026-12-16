@@ -345,7 +345,7 @@ document.addEventListener('keydown', (e) => {
 });
 
 // Todos los informes a la vista en una cuadrícula que llena el alto libre. columnas: fija el número de columnas
-// (resumen: 2 × 2). volverTexto: rótulo del botón que regresa al mosaico desde un informe ampliado.
+// (resumen: dos filas). volverTexto: rótulo del botón que regresa al mosaico desde un informe ampliado.
 function crearMosaico(paneles, clave, { columnas = null, volverTexto = 'Volver' } = {}) {
   const zona = h('section', { class: 'mosaico', 'aria-label': 'Informes de esta sección' });
   const nombres = paneles.map((p) => p.dataset.corto || textoDe(p.querySelector(':scope > .tarjeta-cab h2') || { textContent: '' }) || 'Información');
@@ -415,7 +415,7 @@ function crearMosaico(paneles, clave, { columnas = null, volverTexto = 'Volver' 
     let mejor = null;
     // En un celular angosto, como máximo dos columnas (con tres, los cuadros quedan de menos de 120 px).
     for (let c = 1; c <= Math.min(n, movil ? (W < 480 ? 2 : 3) : 5); c++) {
-      if (columnas && c !== Math.min(columnas, n)) continue;
+      if (columnas && c !== Math.min(columnas, n, movil ? (W < 480 ? 2 : 3) : 5)) continue;
       const r = Math.ceil(n / c);
       const bw = (W - (c - 1) * gap) / c;
       const bh = (H - (r - 1) * gap) / r;
@@ -519,8 +519,9 @@ export function organizarVista(raiz, { clave, titulo = '' } = {}) {
 
   const pantalla = h('div', { class: 'pantalla' });
   paneles.forEach((p) => prepararPanel(p, textoDe(p.querySelector(':scope > .tarjeta-cab h2') || { textContent: '' }) || p.dataset.corto || titulo));
-  // Resumen ejecutivo: sus cuatro informes en 2 × 2 (evolución y líneas arriba; clientes y proveedores abajo).
-  const columnas = paneles.some((p) => p.dataset.ranura) ? 2 : null;
+  // Resumen ejecutivo: sus informes en dos filas (evolución, líneas y segmentos arriba; clientes y proveedores abajo).
+  const enRanura = paneles.filter((p) => p.dataset.ranura).length;
+  const columnas = enRanura ? Math.ceil(enRanura / 2) : null;
   const volverTexto = clave === 'resumen' ? 'Volver al resumen' : `Volver a ${titulo || 'la sección'}`;
   const zona = paneles.length ? crearMosaico(paneles, clave, { columnas, volverTexto }) : null;
   if (zona) pantalla.appendChild(zona);

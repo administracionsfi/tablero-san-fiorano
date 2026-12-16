@@ -114,6 +114,33 @@ export function acortarNombres(nombres, max) {
   return cortos;
 }
 
+// Leyenda de una torta con muchas porciones (segmentos) en un cuadro pequeño: busca el nombre más largo con el que
+// todas las porciones caben en la leyenda (al lado, hasta el 70 % del ancho; debajo, hasta el 60 % del alto), primero
+// con el porcentaje y, si no alcanza, sin él (sigue en la información emergente y al ampliar). Mide el texto como lo
+// hace Chart.js (caja de color + media letra + texto; columnas o renglones con su separación). null: no caben.
+function textosLeyendaQueCaben({ nombres, pcts, tam, familia, ancho, alto, alLado, maxLargo, caja = 8, sep = 3 }) {
+  const lienzo = document.createElement('canvas').getContext('2d');
+  lienzo.font = `${tam}px ${familia}`;
+  const renglon = tam * 1.2 + sep;
+  for (const conPct of [true, false]) {
+    for (let k = maxLargo; k >= 6; k--) {
+      const textos = acortarNombres(nombres, k).map((t, i) => (conPct ? `${t} · ${pcts[i]}` : t));
+      const anchos = textos.map((t) => caja + tam / 2 + lienzo.measureText(t).width);
+      if (alLado) {
+        const porColumna = Math.max(1, Math.floor(alto / renglon));
+        let total = sep;
+        for (let i = 0; i < anchos.length; i += porColumna) total += Math.max(...anchos.slice(i, i + porColumna)) + sep;
+        if (total <= ancho * 0.7) return textos;
+      } else {
+        let renglones = 1, linea = 0;
+        for (const w of anchos) { if (linea && linea + w + 2 * sep > ancho) { renglones++; linea = 0; } linea += w + sep; }
+        if (renglones * renglon <= alto * 0.6) return textos;
+      }
+    }
+  }
+  return null;
+}
+
 // Porciones de la torta a partir de las mismas series del gráfico (no se recalcula nada):
 //  - pila de varias series (por ejemplo, compras y gastos por mes): una porción por serie, con su total del período;
 //  - una sola serie: una porción por etiqueta (mes, línea, canal…);
@@ -344,19 +371,28 @@ export function grafico(opciones) {
       if (d.nota) { notaTipo.textContent = d.nota; notaTipo.hidden = false; }
       zona.style.height = ajustado() ? "" : `${movil ? 300 : 240}px`;
       // Miniatura: nombres acortados en la leyenda (el completo, en la información emergente) y leyenda al lado si el
-      // cuadro es más ancho que alto.
-      const nombresPorcion = chico ? acortarNombres(d.porciones.map((p) => p.nombre), largo + 4) : d.porciones.map((p) => p.nombre);
+      // cuadro es más ancho que alto. Con muchas porciones (segmentos), en miniatura y en celular, la leyenda puede ocupar
+      // hasta el 70 % del ancho (al lado) o el 60 % del alto (debajo) y los nombres se acortan lo necesario para que
+      // todas quepan (textosLeyendaQueCaben).
+      const muchas = d.porciones.length > 8;
+      const nombres = d.porciones.map((p) => p.nombre);
+      const pcts = d.porciones.map((p) => pct(p.valor / d.total));
       const alLado = chico ? zona.clientWidth > zona.clientHeight * 1.3 : !movil;
+      const ajustados = muchas && (chico || movil) && conLeyenda ? textosLeyendaQueCaben({ nombres, pcts, tam: fuenteEje.size, familia: fuente.family,
+        ancho: zona.clientWidth, alto: zona.clientHeight, alLado, maxLargo: chico ? largo + 4 : largo, caja: leyenda.boxWidth }) : null;
+      const nombresPorcion = chico ? acortarNombres(nombres, largo + 4) : nombres;
+      const textosLeyenda = ajustados || nombresPorcion.map((n, i) => `${n} · ${pcts[i]}`);
+      const leyendaAncha = !muchas ? {} : alLado ? { maxWidth: Math.round(zona.clientWidth * 0.7) } : { maxHeight: Math.round(zona.clientHeight * 0.6) };
       config = {
         type: 'pie',
         data: {
-          labels: d.porciones.map((p, i) => `${nombresPorcion[i]} · ${pct(p.valor / d.total)}`),
+          labels: textosLeyenda,
           datasets: [{ data: d.porciones.map((p) => p.valor), backgroundColor: d.porciones.map((p) => p.color), borderColor: '#FFFFFF', borderWidth: chico ? 1 : 2, hoverOffset: 4 }],
         },
         options: {
           responsive: true, maintainAspectRatio: false, animation: false,
           plugins: {
-            legend: { display: conLeyenda, position: alLado ? 'right' : 'bottom', labels: { ...leyenda, usePointStyle: false } },
+            legend: { display: conLeyenda, position: alLado ? 'right' : 'bottom', ...leyendaAncha, labels: { ...leyenda, usePointStyle: false, ...(muchas ? { padding: 3 } : {}) } },
             tooltip: { callbacks: { label: (c) => { const p = d.porciones[c.dataIndex]; return `${p.nombre}: ${fmtLargo(d.signo * p.valor)} (${pct(p.valor / d.total)})`; } } },
           },
           onClick: (e, el) => {

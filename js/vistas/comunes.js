@@ -246,6 +246,17 @@ export function filasSegmentos(m, items, itemsAnt = null, segFiltro = '') {
   });
 }
 
+// Gráfica de ventas netas por segmento (Ventas y Resumen): todos los segmentos con ventas, sin agrupar en «Otros»,
+// cada uno con su color fijo y en el orden del catálogo. alClic recibe la fila del segmento.
+export function graficoSegmentos({ id, filas, alClic = null }) {
+  const conVentas = filas.filter((r) => r.valor !== 0);
+  if (!conVentas.length) return null;
+  return grafico({ id, tipoInicial: 'torta', titulo: 'Ventas netas por segmento comercial', etiquetas: conVentas.map((r) => r.nombre),
+    series: [{ nombre: 'Ventas netas', datos: conVentas.map((r) => r.valor), color: conVentas.map((r) => r.color) }],
+    horizontal: true, alto: Math.max(200, Math.min(300, 70 + conVentas.length * 20)), ejeX: 'Segmento', maxPorciones: conVentas.length,
+    alClic: alClic ? (i) => alClic(conVentas[i]) : null });
+}
+
 // Homologación cliente → segmento (descargas): identificador, nombre original, alias verificado, segmento y regla.
 export const COLS_SEGMENTO_CLIENTE = [
   { id: 'terceroId', titulo: 'Identificador' },

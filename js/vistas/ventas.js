@@ -4,7 +4,7 @@ import { variacion, pct, numero, fecha, mesLargo } from '../util/formato.js';
 import { kpi, tarjeta, opc, vacio, tabla, avisoCaja } from '../ui/componentes.js';
 import { grafico, COLORES, leyendaCobertura } from '../ui/graficos.js';
 import { ranking, concentracion, agrupar, mesesDeRango, serieMensual, restarAnio, consultarVentas, cantidadesPorUnidad, pasaFecha, pasaCliente, filtrosParaRango } from '../modelo/consultas.js';
-import { comparativos, COLS_VENTAS_DOC, COLS_VENTAS_LINEA, etiquetasMes, notaCobertura, TIPO_DOC, graficoRanking, rangoTexto, filasSegmentos, COLS_SEGMENTO_CLIENTE } from './comunes.js';
+import { comparativos, COLS_VENTAS_DOC, COLS_VENTAS_LINEA, etiquetasMes, notaCobertura, TIPO_DOC, graficoRanking, rangoTexto, filasSegmentos, graficoSegmentos, COLS_SEGMENTO_CLIENTE } from './comunes.js';
 
 export function render(raiz, ctx) {
   const { m, f } = ctx;
@@ -97,7 +97,6 @@ export function render(raiz, ctx) {
   const hayCompSeg = !!(c.pv.anterior && !c.pv.motivo);
   const itemsAntSeg = hayCompSeg ? consultarVentas(m, filtrosParaRango(f, c.pv.anterior)).items : null;
   const filasSeg = filasSegmentos(m, items, itemsAntSeg, f.segmento);
-  const conVentas = filasSeg.filter((r) => r.valor !== 0);
   const detSeg = (r) => r.items.length && det(`Ventas del segmento ${r.nombre}`, 'Documentos de los clientes del segmento en el período (facturas y notas crédito)', r.items, 'segmento');
   const colsSeg = [
     { id: 'nombre', titulo: 'Segmento', principal: true }, { id: 'clientes', titulo: 'Clientes', tipo: 'numero', total: false },
@@ -110,9 +109,7 @@ export function render(raiz, ctx) {
     nota: [`Segmento comercial del cliente (independiente de la línea de producto). Reglas en orden: marcador «-SFI» → tabla de homologación de Configuración → «/» en el nombre del cliente → resto. Las notas crédito conservan el segmento de su cliente.`,
       sinTabla ? 'Aún no se ha cargado la tabla de segmentos: solo aplican las reglas generales.' : '',
       hayCompSeg ? `Comparación con ${rangoTexto(c.pv.anterior)}.` : c.pv.motivo ? `Sin comparación: ${c.pv.motivo}.` : ''].filter(Boolean).join(' ') }),
-  conVentas.length ? grafico({ id: 'ventas-segmentos', tipoInicial: 'torta', titulo: 'Ventas netas por segmento comercial', etiquetas: conVentas.map((r) => r.nombre),
-    series: [{ nombre: 'Ventas netas', datos: conVentas.map((r) => r.valor), color: conVentas.map((r) => r.color) }],
-    horizontal: true, alto: Math.max(200, Math.min(300, 70 + conVentas.length * 20)), ejeX: 'Segmento', maxPorciones: conVentas.length, alClic: (i) => detSeg(conVentas[i]) }) : null,
+  graficoSegmentos({ id: 'ventas-segmentos', filas: filasSeg, alClic: detSeg }),
   tabla({ buscar: false, leyenda: 'Ventas por segmento comercial', columnas: colsSeg, filas: filasSeg, etiquetaFila: (r) => `Ver documentos de ${r.nombre}`, alClic: detSeg,
     acciones: h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: () => ctx.descargar({ nombre: 'ventas_por_segmento', hojas: [
       { nombre: 'Segmentos', columnas: hayCompSeg ? [...colsSeg, { id: 'motivo', titulo: 'Observación' }] : colsSeg, filas: filasSeg },

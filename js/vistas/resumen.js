@@ -11,7 +11,7 @@ import { grafico, COLORES, colorCategoria, leyendaCobertura } from '../ui/grafic
 import { FILTROS_VACIOS, saldosAlCierre, textoCuentasSinCorte, ranking, mesesDeRango, serieMensual, agrupar, pasaFecha, pasaCliente, textosGrupo, coberturaCompras } from '../modelo/consultas.js';
 import { GRUPOS_COMPRA } from '../modelo/config_defecto.js';
 import { calcularAlertas, NOTA_ALERTAS } from '../modelo/alertas.js';
-import { comparativos, comparativoGrupo, comparabilidadSinDetalle, COLS_VENTAS_DOC, COLS_COMPRAS_ITEM, COLS_EXTRACTOS, etiquetasMes, graficoRanking } from './comunes.js';
+import { comparativos, comparativoGrupo, comparabilidadSinDetalle, COLS_VENTAS_DOC, COLS_COMPRAS_ITEM, COLS_EXTRACTOS, etiquetasMes, graficoRanking, filasSegmentos, graficoSegmentos } from './comunes.js';
 
 const AYUDA = {
   ventas: 'Facturas de venta menos notas crédito (que ya vienen en negativo), a base imponible sin IVA.',
@@ -153,6 +153,15 @@ export function render(raiz, ctx) {
         series: [{ nombre: 'Ventas netas', datos: porCanal.map((x) => x.valor), color: COLORES.ventas }],
         nota: porCanal.map((x) => `${x.k}: ${tot ? pct(x.valor / tot) : '—'}`).join(' · ') })));
   }
+
+  // ---- Participación por segmento comercial (todos los segmentos con ventas, cada uno con su color fijo)
+  const filasSeg = c.cv.disponible ? filasSegmentos(m, c.cv.items, null, f.segmento) : [];
+  const detSeg = (r) => r.items.length && ctx.detalle({ titulo: `Ventas del segmento ${r.nombre}`, formula: 'Documentos de los clientes del segmento en el período (facturas y notas crédito)',
+    columnas: COLS_VENTAS_DOC, filas: r.items, nombre: 'segmento' });
+  const grafSeg = graficoSegmentos({ id: 'resumen-segmentos', filas: filasSeg, alClic: detSeg });
+  fila2.appendChild(tarjeta('Ventas por segmento', opc({ ranura: 'b',
+    acciones: h('button', { type: 'button', class: 'btn-enlace', onclick: () => ctx.irA('ventas', { seccion: 'segmentos' }) }, 'Ver todos') }),
+  grafSeg || vacio(c.cv.disponible ? 'Sin ventas en el período.' : c.cv.motivo)));
   raiz.appendChild(fila2);
 
   // ---- Principales clientes y proveedores
