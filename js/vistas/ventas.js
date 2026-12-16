@@ -3,8 +3,8 @@ import { h } from '../util/dom.js';
 import { variacion, pct, numero, fecha, mesLargo } from '../util/formato.js';
 import { kpi, tarjeta, opc, vacio, tabla, avisoCaja } from '../ui/componentes.js';
 import { grafico, COLORES, leyendaCobertura } from '../ui/graficos.js';
-import { ranking, concentracion, agrupar, mesesDeRango, serieMensual, restarAnio, consultarVentas, cantidadesPorUnidad, pasaFecha } from '../modelo/consultas.js';
-import { comparativos, COLS_VENTAS_DOC, COLS_VENTAS_LINEA, etiquetasMes, notaCobertura, TIPO_DOC, graficoRanking } from './comunes.js';
+import { ranking, concentracion, agrupar, mesesDeRango, serieMensual, restarAnio, consultarVentas, cantidadesPorUnidad, pasaFecha, pasaCliente, filtrosParaRango } from '../modelo/consultas.js';
+import { comparativos, COLS_VENTAS_DOC, COLS_VENTAS_LINEA, etiquetasMes, notaCobertura, TIPO_DOC, graficoRanking, rangoTexto, filasSegmentos, COLS_SEGMENTO_CLIENTE } from './comunes.js';
 
 export function render(raiz, ctx) {
   const { m, f } = ctx;
@@ -23,7 +23,7 @@ export function render(raiz, ctx) {
 
   // Líneas por artículo para vendedor, producto y unidades (solo si se cargó el detalle de ventas).
   const lineas = !m.ventas.tieneDetalle ? [] : c.cv.fuente === 'detalle' ? items
-    : m.ventas.lineas.filter((x) => pasaFecha(x.fecha, f) && (!f.cliente || x.terceroId === f.cliente));
+    : m.ventas.lineas.filter((x) => pasaFecha(x.fecha, f) && pasaCliente(x, f));
   const unidades = cantidadesPorUnidad(lineas);
 
   raiz.appendChild(h('div', { class: 'kpis' },
@@ -80,16 +80,45 @@ export function render(raiz, ctx) {
   tabla({
     columnas: [
       { id: 'pos', titulo: '#', tipo: 'numero', total: false }, { id: 'nombre', titulo: 'Cliente' },
-      { id: 'nif', titulo: 'NIT', valor: (r) => r.items[0].nif }, { id: 'canal', titulo: 'Canal', valor: (r) => r.items[0].canal },
+      { id: 'nif', titulo: 'NIT', valor: (r) => r.items[0].nif }, { id: 'segmento', titulo: 'Segmento comercial', valor: (r) => r.items[0].segmentoNombre },
+      { id: 'canal', titulo: 'Canal', valor: (r) => r.items[0].canal, movil: false },
       { id: 'docs', titulo: 'Documentos', tipo: 'numero' }, { id: 'valor', titulo: 'Ventas netas', tipo: 'moneda' },
       { id: 'part', titulo: 'Participación', tipo: 'pct' }, { id: 'acum', titulo: 'Acumulado', tipo: 'pct' }, { id: 'clase', titulo: 'Clase' }],
     filas: rk, leyenda: 'Clientes por valor vendido',
     alClic: (r) => det(`Documentos de ${r.nombre}`, 'Documentos de venta del cliente en el período', r.items, 'cliente'),
     acciones: h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: () => ctx.descargar({ nombre: 'clientes', hojas: [{ nombre: 'Clientes', columnas: [
       { id: 'pos', titulo: 'Posición', tipo: 'numero', total: false }, { id: 'nombre', titulo: 'Cliente' }, { id: 'nif', titulo: 'NIT', valor: (r) => r.items[0].nif },
+      { id: 'segmento', titulo: 'Segmento comercial', valor: (r) => r.items[0].segmentoNombre },
       { id: 'docs', titulo: 'Documentos', tipo: 'numero' }, { id: 'valor', titulo: 'Ventas netas sin IVA', tipo: 'moneda' }, { id: 'part', titulo: 'Participación', tipo: 'pct' },
       { id: 'acum', titulo: 'Acumulado', tipo: 'pct' }, { id: 'clase', titulo: 'Clase ABC' }], filas: rk }, { nombre: 'Documentos', columnas: COLS_VENTAS_DOC, filas: items }] }) }, 'Descargar Excel'),
   })));
+
+  // ---- Segmento comercial (a quién se vendió; colores fijos por segmento, definidos en Configuración)
+  const hayCompSeg = !!(c.pv.anterior && !c.pv.motivo);
+  const itemsAntSeg = hayCompSeg ? consultarVentas(m, filtrosParaRango(f, c.pv.anterior)).items : null;
+  const filasSeg = filasSegmentos(m, items, itemsAntSeg, f.segmento);
+  const conVentas = filasSeg.filter((r) => r.valor !== 0);
+  const detSeg = (r) => r.items.length && det(`Ventas del segmento ${r.nombre}`, 'Documentos de los clientes del segmento en el período (facturas y notas crédito)', r.items, 'segmento');
+  const colsSeg = [
+    { id: 'nombre', titulo: 'Segmento', principal: true }, { id: 'clientes', titulo: 'Clientes', tipo: 'numero', total: false },
+    { id: 'docs', titulo: 'Documentos', tipo: 'numero' }, { id: 'valor', titulo: 'Ventas netas', tipo: 'moneda', destacada: true },
+    { id: 'part', titulo: 'Participación', tipo: 'pct', total: true, barra: true },
+    ...(hayCompSeg ? [{ id: 'anterior', titulo: 'Período de comparación', tipo: 'moneda', movil: false }, { id: 'varAbs', titulo: 'Variación', tipo: 'moneda', signo: true },
+      { id: 'varPct', titulo: 'Variación %', tipo: 'pct', signo: true, formato: (v) => (v === null ? 'Base cero: no aplica' : pct(v)) }] : [])];
+  const sinTabla = !m.segmentos?.tablaCargada;
+  raiz.appendChild(tarjeta('Ventas por segmento', opc({ id: 'sec-segmentos',
+    nota: [`Segmento comercial del cliente (independiente de la línea de producto). Reglas en orden: marcador «-SFI» → tabla de homologación de Configuración → «/» en el nombre del cliente → resto. Las notas crédito conservan el segmento de su cliente.`,
+      sinTabla ? 'Aún no se ha cargado la tabla de segmentos: solo aplican las reglas generales.' : '',
+      hayCompSeg ? `Comparación con ${rangoTexto(c.pv.anterior)}.` : c.pv.motivo ? `Sin comparación: ${c.pv.motivo}.` : ''].filter(Boolean).join(' ') }),
+  conVentas.length ? grafico({ id: 'ventas-segmentos', tipoInicial: 'torta', titulo: 'Ventas netas por segmento comercial', etiquetas: conVentas.map((r) => r.nombre),
+    series: [{ nombre: 'Ventas netas', datos: conVentas.map((r) => r.valor), color: conVentas.map((r) => r.color) }],
+    horizontal: true, alto: Math.max(200, Math.min(300, 70 + conVentas.length * 20)), ejeX: 'Segmento', maxPorciones: conVentas.length, alClic: (i) => detSeg(conVentas[i]) }) : null,
+  tabla({ buscar: false, leyenda: 'Ventas por segmento comercial', columnas: colsSeg, filas: filasSeg, etiquetaFila: (r) => `Ver documentos de ${r.nombre}`, alClic: detSeg,
+    acciones: h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: () => ctx.descargar({ nombre: 'ventas_por_segmento', hojas: [
+      { nombre: 'Segmentos', columnas: hayCompSeg ? [...colsSeg, { id: 'motivo', titulo: 'Observación' }] : colsSeg, filas: filasSeg },
+      { nombre: 'Clientes por segmento', columnas: COLS_SEGMENTO_CLIENTE, filas: ranking(items, (x) => x.terceroId, (x) => x.tercero).map((r) => ({ ...(m.segmentos?.clientes.get(r.id) || {}), ...r })) },
+      { nombre: 'Documentos', columnas: COLS_VENTAS_DOC, filas: items }],
+    extra: hayCompSeg ? [['Período de comparación', rangoTexto(c.pv.anterior)]] : [] }) }, 'Descargar Excel') })));
 
   // ---- Canal y serie
   const porSerie = [...agrupar(items, (x) => `${x.serie}|${x.tipoDoc}|${x.canal}`).values()].sort((a, b) => b.valor - a.valor);

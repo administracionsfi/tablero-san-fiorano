@@ -79,7 +79,7 @@ export function render(raiz, ctx) {
       { id: 'b', titulo: 'Extracto siguiente', valor: (x) => `${fecha(x.siguiente.desde)} – ${fecha(x.siguiente.hasta)} · inicial ${moneda(x.siguiente.saldoInicial)}` },
       { id: 'diferencia', titulo: 'Diferencia', tipo: 'moneda' }], filas: cont }) : avisoCaja('Sin diferencias ni períodos faltantes entre extractos consecutivos.', 'ok')));
 
-  if (f.cliente || f.proveedor || f.vendedor || f.linea || f.producto || f.categoria) {
-    raiz.appendChild(avisoCaja('Los filtros de cliente, proveedor, vendedor, línea, producto o categoría no alteran los saldos bancarios: no existe una relación documentada entre ellos.', 'info'));
+  if (f.cliente || f.segmento || f.proveedor || f.vendedor || f.linea || f.producto || f.categoria) {
+    raiz.appendChild(avisoCaja('Los filtros de cliente, segmento comercial, proveedor, vendedor, línea, producto o categoría no alteran los saldos bancarios: no existe una relación documentada entre ellos.', 'info'));
   }
 }

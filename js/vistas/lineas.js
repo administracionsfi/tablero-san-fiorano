@@ -3,12 +3,12 @@ import { h } from '../util/dom.js';
 import { variacion, numero } from '../util/formato.js';
 import { kpi, tarjeta, opc, vacio, tabla, avisoCaja, selector } from '../ui/componentes.js';
 import { grafico, COLORES, colorCategoria, leyendaCobertura } from '../ui/graficos.js';
-import { ranking, agrupar, mesesDeRango, serieMensual, pasaFecha, periodoComparacion, rangoEfectivo, cantidadesPorUnidad, filtrosParaRango } from '../modelo/consultas.js';
+import { ranking, agrupar, mesesDeRango, serieMensual, pasaFecha, pasaCliente, periodoComparacion, rangoEfectivo, cantidadesPorUnidad, filtrosParaRango } from '../modelo/consultas.js';
 import { COLS_VENTAS_LINEA, COLS_COMPRAS_ITEM, etiquetasMes, rangoTexto, graficoRanking } from './comunes.js';
 
 let lineaSel = '';
 
-const lineasVenta = (m, f) => m.ventas.lineas.filter((x) => pasaFecha(x.fecha, f) && (!f.cliente || x.terceroId === f.cliente)
+const lineasVenta = (m, f) => m.ventas.lineas.filter((x) => pasaFecha(x.fecha, f) && pasaCliente(x, f)
   && (!f.vendedor || x.vendedor === f.vendedor) && (!f.linea || x.linea === f.linea) && (!f.producto || x.referencia === f.producto));
 
 export function render(raiz, ctx) {

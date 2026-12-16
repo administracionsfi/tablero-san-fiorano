@@ -3,12 +3,12 @@ import { unirIntervalos } from './datos.js';
 
 export const FILTROS_VACIOS = {
   anio: '', mes: '', desde: '', hasta: '',
-  cliente: '', proveedor: '', vendedor: '', linea: '', producto: '', grupo: '', categoria: '', banco: '', cuenta: '',
+  cliente: '', segmento: '', proveedor: '', vendedor: '', linea: '', producto: '', grupo: '', categoria: '', banco: '', cuenta: '',
 };
 
 // Qué filtros aplican a cada módulo (un filtro sin relación válida no altera el módulo).
 export const APLICA = {
-  cliente: ['ventas'], proveedor: ['compras'], vendedor: ['ventas'], linea: ['ventas', 'compras', 'inventario'], producto: ['ventas', 'compras', 'inventario'],
+  cliente: ['ventas'], segmento: ['ventas'], proveedor: ['compras'], vendedor: ['ventas'], linea: ['ventas', 'compras', 'inventario'], producto: ['ventas', 'compras', 'inventario'],
   grupo: ['compras'], categoria: ['compras'], banco: ['bancos'], cuenta: ['bancos'],
 };
 
@@ -26,6 +26,9 @@ export function consultarInventario(m, f) {
     posterior: m.inventario.cortes.find((c) => c > limite) || null,
   };
 }
+
+// Cliente y segmento comercial (el segmento es el del cliente: aplica igual a documentos y a líneas de venta).
+export const pasaCliente = (x, f) => (!f.cliente || x.terceroId === f.cliente) && (!f.segmento || x.segmento === f.segmento);
 
 export function pasaFecha(fecha, f) {
   if (f.anio && fecha.slice(0, 4) !== f.anio) return false;
@@ -110,11 +113,11 @@ export function consultarVentas(m, f) {
       return { disponible: false, items: [], fuente: 'detalle', motivo: 'El filtro de vendedor, línea o producto requiere el detalle de ventas por artículo, que aún no se ha cargado.' };
     }
     const items = m.ventas.lineas.filter((x) => pasaFecha(x.fecha, f)
-      && (!f.cliente || x.terceroId === f.cliente) && (!f.vendedor || x.vendedor === f.vendedor)
+      && pasaCliente(x, f) && (!f.vendedor || x.vendedor === f.vendedor)
       && (!f.linea || x.linea === f.linea) && (!f.producto || x.referencia === f.producto));
     return { disponible: true, items, fuente: 'detalle', motivo: null };
   }
-  const items = m.ventas.docs.filter((x) => pasaFecha(x.fecha, f) && (!f.cliente || x.terceroId === f.cliente));
+  const items = m.ventas.docs.filter((x) => pasaFecha(x.fecha, f) && pasaCliente(x, f));
   return { disponible: true, items, fuente: 'documentos', motivo: null };
 }
 

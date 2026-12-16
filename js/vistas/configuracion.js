@@ -5,6 +5,7 @@ import { moneda, numero, pct, fechaHora } from '../util/formato.js';
 import { tarjeta, opc, avisoCaja, confirmar } from '../ui/componentes.js';
 import { CONFIG_DEFECTO, ORDEN_CATEGORIAS, GRUPOS_COMPRA, ORDEN_GRUPOS, grupoDeSerie, grupoDeCategoria, FINALIDADES_GASTO, FINALIDAD_PENDIENTE } from '../modelo/config_defecto.js';
 import { agrupar } from '../modelo/consultas.js';
+import { seccionSegmentos } from './config_segmentos.js';
 
 const TIPOS_VENTA = [['factura', 'Factura'], ['nota_credito', 'Nota crédito'], ['otro', 'Otro']];
 const TIPOS_COMPRA = [['factura', 'Factura'], ['documento_soporte', 'Documento soporte'], ['ajuste', 'Ajuste / devolución'], ['otro', 'Otro']];
@@ -136,12 +137,9 @@ export function render(raiz, ctx) {
   raiz.appendChild(tarjeta('Asignación de línea por código', opc({ id: 'sec-reglas-linea', nota: 'Solo se usa cuando el archivo no informa la línea. La línea del archivo siempre tiene prioridad y se conserva.' }), edL,
     pie(ctx, 'reglas_linea', () => edL.datos.filter((r) => r.prefijos.trim() && r.linea.trim()).map((r) => ({ prefijos: r.prefijos.split(',').map((p) => p.trim()).filter(Boolean), linea: r.linea.trim() })))));
 
-  // ---- Canales por NIT
-  const canales = Object.entries(config.canales_nif || {}).map(([nif, canal]) => ({ nif, canal }));
-  const ventasNif = new Map([...agrupar(m.ventas.docs, (d) => d.nif).values()].map((g) => [g.k, g]));
-  const edN = editor({ filas: canales, nuevo: () => ({ nif: '', canal: '' }), campos: [{ id: 'nif', etiqueta: 'NIT' }, { id: 'canal', etiqueta: 'Canal' }] });
-  raiz.appendChild(tarjeta('Canal por NIT de cliente', opc({ nota: `Para NIT genéricos (por ejemplo, ventas a consumidor final por la web). ${canales.map((c) => `${c.nif}: ${numero(ventasNif.get(c.nif)?.n || 0)} documentos, ${moneda(ventasNif.get(c.nif)?.valor || 0)}`).join(' · ')} (por confirmar).` }), edN,
-    pie(ctx, 'canales_nif', () => Object.fromEntries(edN.datos.filter((x) => x.nif.trim() && x.canal.trim()).map((x) => [x.nif.trim(), x.canal.trim()])))));
+  // ---- Segmentos comerciales de las ventas (catálogo, colores y tabla de clientes) y canal por NIT de cliente: un solo
+  // cuadro (ambos clasifican clientes), para que Configuración conserve diez cuadros que caben en pantalla.
+  seccionSegmentos(raiz, ctx);
 
 }
 

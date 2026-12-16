@@ -26,6 +26,17 @@ export const CONFIG_DEFECTO = {
     '10101010101': 'Web / consumidor final',
     '10101010102': 'Web / consumidor final',
   },
+  // Segmentos comerciales de las ventas (ver modelo/segmentos.js). Aquí solo van los segmentos de reglas generales;
+  // los demás segmentos, sus colores y la tabla de clientes se cargan en Configuración → Segmentos comerciales y se
+  // guardan en el servidor (este código es público: no lleva nombres ni NIT de clientes).
+  segmentos_comerciales: {
+    segmentos: [
+      { id: 'mayoristas', nombre: 'Mayoristas', orden: 1, color: '#00B050', regla: 'resto' },
+      { id: 'farmacias', nombre: 'Farmacias', orden: 2, color: '#00B0F0', regla: 'barra' },
+      { id: 'colaboradores', nombre: 'Colaboradores', orden: 3, color: '#7030A0', regla: 'marcador_sfi' },
+    ],
+    clientes: [],
+  },
   // Clasificación de cada línea de compra, en tres pasos (ver clasificarCompra en datos.js):
   //  1. Categoría (qué se compró): excepción por referencia o primera regla que coincide con el inicio de la referencia.
   //  2. Grupo (Compras, Gastos o Activos): según la categoría (grupos_categoria). La serie del documento solo decide el grupo de

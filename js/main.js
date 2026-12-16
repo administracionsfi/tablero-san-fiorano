@@ -69,7 +69,7 @@ function normalizarFechasFiltro(f) {
   return r;
 }
 
-const ETIQUETAS_FILTRO = { cliente: 'Cliente', proveedor: 'Proveedor', vendedor: 'Vendedor', linea: 'Línea', producto: 'Producto', grupo: 'Compras, gastos o activos', categoria: 'Categoría o finalidad', banco: 'Banco', cuenta: 'Cuenta' };
+const ETIQUETAS_FILTRO = { cliente: 'Cliente', segmento: 'Segmento comercial', proveedor: 'Proveedor', vendedor: 'Vendedor', linea: 'Línea', producto: 'Producto', grupo: 'Compras, gastos o activos', categoria: 'Categoría o finalidad', banco: 'Banco', cuenta: 'Cuenta' };
 const NOMBRE_MODULO = { ventas: 'ventas', compras: 'compras', bancos: 'bancos', inventario: 'inventario' };
 // «ventas, compras e inventario»
 const modulosDe = (k) => {
@@ -441,7 +441,7 @@ function textoPeriodo(f) {
 
 function nombreFiltro(clave, valor) {
   const L = app.modelo.listas;
-  const lista = { cliente: L.clientes, proveedor: L.proveedores, producto: L.productos, cuenta: L.cuentas, grupo: L.grupos }[clave];
+  const lista = { cliente: L.clientes, segmento: L.segmentos, proveedor: L.proveedores, producto: L.productos, cuenta: L.cuentas, grupo: L.grupos }[clave];
   return lista ? (lista.find((o) => o.id === valor)?.nombre || valor) : valor;
 }
 
@@ -471,7 +471,7 @@ function pintarBarra() {
   const vistaActual = VISTAS.find((v) => v.id === app.vista);
   // Dimensión de la fila principal según la sección (cliente, proveedor, línea o cuenta); las demás van en «Más filtros».
   const dim = vistaActual?.dimension || 'cliente';
-  const CLAVES_DIM = ['cliente', 'proveedor', 'vendedor', 'linea', 'producto', 'grupo', 'categoria', 'banco', 'cuenta'];
+  const CLAVES_DIM = ['cliente', 'segmento', 'proveedor', 'vendedor', 'linea', 'producto', 'grupo', 'categoria', 'banco', 'cuenta'];
   const clavesPanel = CLAVES_DIM.filter((k) => k !== dim && !(k === 'grupo' && grupoFijo));
   // «Más filtros» cuenta solo los que están dentro del panel.
   const avanzados = clavesPanel.filter(usaFiltro).length;
@@ -488,6 +488,7 @@ function pintarBarra() {
   };
   const CAMPOS = {
     cliente: () => selectorBuscable({ etiqueta: 'Cliente', opciones: L.clientes, valor: f.cliente, alCambiar: set('cliente'), placeholder: 'Todos los clientes' }),
+    segmento: () => selector({ etiqueta: 'Segmento comercial', opciones: L.segmentos || [], valor: f.segmento, alCambiar: set('segmento') }),
     proveedor: () => selectorBuscable({ etiqueta: 'Proveedor', opciones: L.proveedores, valor: f.proveedor, alCambiar: set('proveedor'), placeholder: 'Todos los proveedores' }),
     vendedor: () => selector({ etiqueta: `Vendedor${sinDetalle ? ' (sin datos)' : ''}`, opciones: L.vendedores, valor: f.vendedor, alCambiar: set('vendedor') }),
     linea: () => selector({ etiqueta: 'Línea', opciones: L.lineas, valor: f.linea, alCambiar: set('linea') }),
@@ -700,7 +701,7 @@ function abrirRegistro(x) {
   const pares = [
     [x.corte ? 'Fecha de corte del inventario' : 'Fecha', x.fecha ? fecha(x.fecha) : null], ['Almacén', x.corte ? x.almacen : null], ['Tipo de documento', TIPO_DOC[x.tipoDoc] || x.tipoDoc], ['Serie', x.serie], ['Número', x.numero],
     ['Cliente / proveedor', x.tercero], ['Nombre en el archivo', x.nombreOriginal !== x.tercero ? x.nombreOriginal : null], ['NIT', x.nif], ['Código del tercero', x.codigo],
-    ['Canal', x.canal], ['Vendedor', x.vendedor], ['Referencia', x.referencia], ['Descripción', x.descripcion], ['Talla', x.talla], ['Color', x.color], ['Albarán', x.albaran],
+    ['Canal', x.canal], ['Segmento comercial', x.segmentoNombre ? `${x.segmentoNombre}${x.paisDestino ? ` (destino: ${x.paisDestino})` : ''}` : null], ['Vendedor', x.vendedor], ['Referencia', x.referencia], ['Descripción', x.descripcion], ['Talla', x.talla], ['Color', x.color], ['Albarán', x.albaran],
     ['Grupo (según la referencia)', x.grupo ? `${GRUPOS_COMPRA[x.grupo] || x.grupo}${x.reglaGrupo ? ` (${x.reglaGrupo})` : ''}` : null],
     ['Grupos de sus líneas', x.grupos?.length ? x.grupos.map((g) => GRUPOS_COMPRA[g] || g).join(' y ') : null],
     ['Grupo de la serie', x.grupoSerie ? GRUPOS_COMPRA[x.grupoSerie] || x.grupoSerie : null],
@@ -732,7 +733,7 @@ function abrirRegistro(x) {
   // Pantalla única: los campos se agrupan en pestañas (documento, producto, valores, banco y origen) y cada pestaña se
   // reparte en páginas si no cabe. Ningún campo se omite.
   const GRUPOS_REGISTRO = [
-    ['Documento', ['Fecha', 'Fecha de corte del inventario', 'Almacén', 'Tipo de documento', 'Serie', 'Número', 'Cliente / proveedor', 'Nombre en el archivo', 'NIT', 'Código del tercero', 'Canal', 'Vendedor', 'Grupo (según la serie)', 'Categoría de compra']],
+    ['Documento', ['Fecha', 'Fecha de corte del inventario', 'Almacén', 'Tipo de documento', 'Serie', 'Número', 'Cliente / proveedor', 'Nombre en el archivo', 'NIT', 'Código del tercero', 'Canal', 'Segmento comercial', 'Vendedor', 'Grupo (según la serie)', 'Categoría de compra']],
     ['Producto', ['Referencia', 'Descripción', 'Talla', 'Color', 'Albarán', 'Línea', 'Unidad', 'Cantidad / unidades', 'Código de barras', 'Existencia']],
     ['Valores', ['Valor sin IVA', 'IVA', 'Total del documento (archivo)', 'Base del documento (archivo por documento)', 'Suma del detalle', 'Diferencia detalle − documento', 'Valoración del inventario', 'Valoración ÷ existencia (promedio calculado)']],
     ['Banco', ['Banco', 'Cuenta', 'Período del extracto', 'Saldo inicial', 'Saldo final', 'Página del saldo inicial', 'Página del saldo final']],

@@ -630,13 +630,13 @@ export function abrirModal({ titulo, subtitulo, contenido, ancho = 'normal', aju
 // Cierra todas las ventanas abiertas (al ir a otra sección desde una ventana: alertas, detalle).
 export function cerrarModales() { for (const m of [...pilaModales].reverse()) m.cerrar(); }
 
-export function confirmar(titulo, texto, { aceptar = 'Confirmar', peligro = false } = {}) {
+export function confirmar(titulo, texto /* texto o nodo */, { aceptar = 'Confirmar', peligro = false } = {}) {
   return new Promise((res) => {
     let cerrar;
     const fin = (v) => { cerrar(); res(v); };
     cerrar = abrirModal({
       titulo, ancho: 'peq',
-      contenido: h('div', null, h('p', null, texto), h('div', { class: 'acciones' },
+      contenido: h('div', null, texto instanceof Node ? texto : h('p', null, texto), h('div', { class: 'acciones' },
         h('button', { type: 'button', class: 'btn btn-sec', onclick: () => fin(false) }, 'Cancelar'),
         h('button', { type: 'button', class: `btn ${peligro ? 'btn-peligro' : 'btn-pri'}`, onclick: () => fin(true) }, aceptar))),
     });

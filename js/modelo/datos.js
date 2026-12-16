@@ -6,6 +6,7 @@
 //    archivo por documento se incorporan con su base, en la categoría «Sin detalle de líneas».
 //  - Entradas de almacén sin factura no suman a compras: se muestran aparte.
 import { ORDEN_CATEGORIAS, ORDEN_GRUPOS, GRUPOS_COMPRA, grupoDeSerie, grupoDeCategoria, FINALIDAD_PENDIENTE, SIN_DETALLE } from './config_defecto.js';
+import { segmentarVentas } from './segmentos.js';
 
 const aMes = (f) => f.slice(0, 7);
 // Mismo orden de categorías en filtros, tablas y gráficos; las no previstas van al final, alfabéticamente.
@@ -281,6 +282,8 @@ export function construirModelo(registros, cargasTodas, config) {
   for (const col of [ventasDocs, ventasLineas, itemsCompra, sinFactura, [...docsCompra.values()]]) {
     for (const x of col) x.tercero = nombreDe(x.terceroId);
   }
+  // Segmento comercial de cada documento y línea de venta, por su cliente (ver segmentos.js).
+  const segmentos = segmentarVentas(ventasDocs, ventasLineas, config);
 
   // ---------------- Cobertura y cortes ----------------
   const intervalos = (ts) => unirIntervalos(cargas.filter((c) => ts.includes(c.tipo)).map((c) => [c.periodo_desde, c.periodo_hasta]));
@@ -320,6 +323,8 @@ export function construirModelo(registros, cargasTodas, config) {
 
   const listas = {
     clientes: unico(ventasDocs, (x) => x.terceroId, (x) => `${x.tercero}${x.nif ? ` · ${x.nif}` : ''}`),
+    // Segmentos comerciales en su orden de presentación (todos los definidos, aunque no tengan ventas en el período).
+    segmentos: segmentos.segmentos.map((s) => ({ id: s.id, nombre: s.nombre })),
     proveedores: unico([...itemsCompra, ...sinFactura], (x) => x.terceroId, (x) => x.tercero),
     vendedores: unico(ventasLineas, (x) => x.vendedor, (x) => x.vendedor),
     lineas: unico([...ventasLineas, ...lineasCompra.filter((l) => l.origenLinea !== 'sin'), ...inventario], (x) => x.linea, (x) => x.linea),
@@ -334,6 +339,7 @@ export function construirModelo(registros, cargasTodas, config) {
 
   return {
     ventas: { docs: ventasDocs, lineas: ventasLineas, tieneDetalle: ventasLineas.length > 0 },
+    segmentos,
     compras: { items: itemsCompra, lineas: lineasCompra, docs: [...docsCompra.values()], docsArchivo, sinFactura },
     bancos: { extractos },
     inventario: { items: inventario, cortes: cortesInventario },

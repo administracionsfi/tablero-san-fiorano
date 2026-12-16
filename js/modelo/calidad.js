@@ -1,6 +1,7 @@
 // Validaciones de calidad sobre toda la información publicada.
 import { continuidadBancaria, diasCubiertos, mesesDeRango, estadoCobertura } from './consultas.js';
 import { FINALIDAD_PENDIENTE } from './config_defecto.js';
+import { propuestasSegmento } from './segmentos.js';
 
 const enCobertura = (fecha, iv) => iv.some(([a, b]) => fecha >= a && fecha <= b);
 
@@ -112,6 +113,33 @@ export function revisarCalidad(m, config) {
       id: 'sin_linea', titulo: 'Productos vendidos sin línea', nivel: sl.length ? 'advertencia' : 'ok', n: sl.length,
       monto: sl.reduce((a, x) => a + x.valor, 0), filas: sl,
       regla: 'La línea se toma del archivo; si falta, de las reglas de Configuración. Los no asignados quedan «Sin línea».',
+    });
+  }
+
+  // 8a. Segmento comercial de las ventas: conflictos de reglas, países por confirmar y posibles coincidencias de nombre
+  // (las coincidencias por nombre son solo propuestas: nunca se aplican sin pasar por la tabla de homologación).
+  if (m.segmentos) {
+    const S = m.segmentos;
+    const valorCli = new Map();
+    for (const d of m.ventas.docs) valorCli.set(d.terceroId, (valorCli.get(d.terceroId) || 0) + d.valor);
+    const conf = S.conflictos.map((c) => ({ cliente: c.cliente, identificacion: (c.terceroId || '').replace(/^[A-Z]+:/, ''), motivo: c.motivo, monto: c.terceroId ? valorCli.get(c.terceroId) || 0 : 0 }));
+    add({
+      id: 'segmento_conflictos', titulo: 'Clientes con reglas de segmento comercial en conflicto', nivel: conf.length ? 'advertencia' : 'ok',
+      n: conf.length, filas: conf, columnasPropias: true,
+      regla: 'Cada cliente debe quedar en un solo segmento. Orden de las reglas: marcador «-SFI» (Colaboradores), tabla de homologación (Configuración → Segmentos comerciales), «/» en el nombre, resto. Revise la tabla para resolver el conflicto.',
+    });
+    const porConfirmar = [...S.clientes.values()].filter((c) => /confirmar/i.test(c.pais || ''))
+      .map((c) => ({ cliente: c.tercero, identificacion: c.terceroId.replace(/^[A-Z]+:/, ''), segmento: c.segmentoNombre, pais_destino: c.pais, monto: valorCli.get(c.terceroId) || 0 }));
+    add({
+      id: 'segmento_pais', titulo: 'Exportaciones con país de destino por confirmar', nivel: porConfirmar.length ? 'info' : 'ok',
+      n: porConfirmar.length, filas: porConfirmar, columnasPropias: true,
+      regla: 'El país de destino se toma de la tabla de homologación. No se deduce del nombre ni del NIT del cliente.',
+    });
+    const propuestas = propuestasSegmento(S, config, valorCli);
+    add({
+      id: 'segmento_propuestas', titulo: 'Clientes del segmento general con nombre parecido a un cliente de la tabla de segmentos', nivel: propuestas.length ? 'info' : 'ok',
+      n: propuestas.length, filas: propuestas, columnasPropias: true,
+      regla: 'Propuesta para revisión, no aplicada: el nombre del cliente contiene el alias o la palabra distintiva de un cliente de la tabla (sin palabras genéricas como «S.A.S.», «GROUP» o «CONSUMIDOR FINAL»). Si corresponde, agréguelo a la tabla en Configuración → Segmentos comerciales.',
     });
   }
 

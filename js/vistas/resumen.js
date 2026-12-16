@@ -8,7 +8,7 @@ import { kpi, tarjeta, opc, vacio, tabla, avisoCaja, zonaTitulo, abrirModal } fr
 import { botonInfo, paginarHijos } from '../ui/pantalla.js';
 import { icono } from '../ui/iconos.js';
 import { grafico, COLORES, colorCategoria, leyendaCobertura } from '../ui/graficos.js';
-import { FILTROS_VACIOS, saldosAlCierre, textoCuentasSinCorte, ranking, mesesDeRango, serieMensual, agrupar, pasaFecha, textosGrupo, coberturaCompras } from '../modelo/consultas.js';
+import { FILTROS_VACIOS, saldosAlCierre, textoCuentasSinCorte, ranking, mesesDeRango, serieMensual, agrupar, pasaFecha, pasaCliente, textosGrupo, coberturaCompras } from '../modelo/consultas.js';
 import { GRUPOS_COMPRA } from '../modelo/config_defecto.js';
 import { calcularAlertas, NOTA_ALERTAS } from '../modelo/alertas.js';
 import { comparativos, comparativoGrupo, comparabilidadSinDetalle, COLS_VENTAS_DOC, COLS_COMPRAS_ITEM, COLS_EXTRACTOS, etiquetasMes, graficoRanking } from './comunes.js';
@@ -211,7 +211,7 @@ export function itemAlerta(a, ctx) {
 }
 
 function consultarLineas(ctx) {
-  const filtradas = ctx.m.ventas.lineas.filter((x) => pasaFecha(x.fecha, ctx.f) && (!ctx.f.cliente || x.terceroId === ctx.f.cliente));
+  const filtradas = ctx.m.ventas.lineas.filter((x) => pasaFecha(x.fecha, ctx.f) && pasaCliente(x, ctx.f));
   const g = [...agrupar(filtradas, (x) => x.linea).values()].sort((a, b) => b.valor - a.valor);
   const total = g.reduce((a, x) => a + x.valor, 0);
   const sin = g.find((x) => x.k === 'Sin línea');

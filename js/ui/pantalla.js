@@ -115,11 +115,15 @@ export function paginarHijos(cont, { alCambiar = null } = {}) {
     if (!us.length) { paginas = [[]]; pagina = 0; mostrar(); return; }
     const previa = paginas[pagina]?.[0]?.[0];
     for (const u of us) for (const it of u) delete it.dataset.pagOculto;
+    // Las unidades que la hoja de estilos oculta en este tamaño (por ejemplo, en la miniatura) no ocupan lugar ni
+    // cuentan para repartir: medidas en 0 abrirían páginas vacías. Al ampliar el cuadro se reparte de nuevo con ellas.
+    const visibles = us.filter((u) => u.some((x) => x.getClientRects().length));
+    if (!visibles.length) { paginas = [[]]; pagina = 0; mostrar(); return; }
     const caja = (u) => {
       const rs = u.map((x) => x.getBoundingClientRect());
       return { top: Math.min(...rs.map((r) => r.top)), bottom: Math.max(...rs.map((r) => r.bottom)) };
     };
-    const cajas = us.map(caja);
+    const cajas = visibles.map(caja);
     // Lo que no se pagina (encabezado de la tabla, títulos, botones, márgenes) se ve en todas las páginas: se descuenta.
     const span = cajas[cajas.length - 1].bottom - cajas[0].top;
     const fijo = Math.max(0, cont.scrollHeight - span);
@@ -127,7 +131,7 @@ export function paginarHijos(cont, { alCambiar = null } = {}) {
     const nuevas = [];
     let actual = [];
     let inicio = null;
-    us.forEach((u, k) => {
+    visibles.forEach((u, k) => {
       const r = cajas[k];
       if (inicio === null) inicio = r.top;
       if (actual.length && r.bottom - inicio > alto) { nuevas.push(actual); actual = []; inicio = r.top; }
@@ -136,7 +140,7 @@ export function paginarHijos(cont, { alCambiar = null } = {}) {
     nuevas.push(actual);
     paginas = nuevas;
     // Alto de cada elemento al repartir: si después cambia (tipografía que termina de cargar, ancho distinto), se reparte de nuevo.
-    altos = new Map(us.map((u, k) => [u[0], cajas[k].bottom - cajas[k].top]));
+    altos = new Map(visibles.map((u, k) => [u[0], cajas[k].bottom - cajas[k].top]));
     if (roUnidades) { roUnidades.disconnect(); us.forEach((u) => roUnidades.observe(u[0])); }
     // Se conserva la página del primer elemento visible; si ese elemento ya no existe (se volvió a dibujar la lista),
     // el mismo número de página.

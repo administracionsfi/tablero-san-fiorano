@@ -115,7 +115,7 @@ export function render(raiz, ctx) {
   if (sinLinea.length) {
     raiz.appendChild(avisoCaja(`${numero(sinLinea.length)} referencia(s) del corte no tienen línea (${moneda(sumaValoracion(sinLinea) || 0)}). ${ctx.esGestion ? 'Asígnelas en Configuración → Línea por referencia.' : 'La persona responsable de Gestión puede asignarlas.'}`, 'aviso'));
   }
-  if (f.cliente || f.proveedor || f.vendedor || f.categoria || f.banco || f.cuenta) {
-    raiz.appendChild(avisoCaja('Los filtros de cliente, proveedor, vendedor, categoría de compra, banco o cuenta no alteran el inventario: no existe una relación documentada entre ellos. Sí aplican los de línea y producto.', 'info'));
+  if (f.cliente || f.segmento || f.proveedor || f.vendedor || f.categoria || f.banco || f.cuenta) {
+    raiz.appendChild(avisoCaja('Los filtros de cliente, segmento comercial, proveedor, vendedor, categoría de compra, banco o cuenta no alteran el inventario: no existe una relación documentada entre ellos. Sí aplican los de línea y producto.', 'info'));
   }
 }

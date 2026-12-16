@@ -88,11 +88,31 @@ function pluginTotales(fmt) {
 
 // ---------------- Selector de tipo: Torta / Barras / Líneas con puntos ----------------
 const TIPOS = [{ id: 'torta', nombre: 'Torta', icono: 'torta' }, { id: 'barras', nombre: 'Barras', icono: 'barras' }, { id: 'lineas', nombre: 'Líneas con puntos', corto: 'Líneas', icono: 'puntos' }];
-const MAX_PORCIONES = 7; // con más elementos, la torta agrupa los menores en «Otros»
+const MAX_PORCIONES = 7; // con más elementos, la torta agrupa los menores en «Otros» (la opción maxPorciones lo cambia en un gráfico)
 const COLOR_OTROS = '#B5B5B5';
 const RE_TIEMPO = /^((ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic)\b|\d{2}\/\d{2}\/\d{4}$|\d{4}(-\d{2})?$)/i;
 const CLAVE_TIPOS = 'tipos_grafico';
 const claveDe = (id, titulo) => id || String(titulo || '').replace(/[\d.,$%–—-]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 70);
+
+// Acorta nombres largos (máximo «max» caracteres) sin que dos queden iguales: cuando coinciden al cortarlos, las
+// palabras iniciales que comparten se reducen a iniciales («PUNTO DE VENTA NORTE» → «P. D. V. NORTE»).
+// El nombre completo sigue en la información emergente, en la tabla y al ampliar.
+export function acortarNombres(nombres, max) {
+  const cortar = (t) => (t.length > max ? `${t.slice(0, max - 1)}…` : t);
+  const cortos = nombres.map((n) => cortar(String(n)));
+  const grupos = new Map();
+  cortos.forEach((c, i) => { if (c.endsWith('…') && String(nombres[i]) !== c) grupos.set(c, [...(grupos.get(c) || []), i]); });
+  for (const idx of grupos.values()) {
+    if (idx.length < 2) continue;
+    const palabras = idx.map((i) => String(nombres[i]).trim().split(/\s+/));
+    let k = 0;
+    while (palabras.every((p) => p.length > k + 1 && p[k] === palabras[0][k])) k++;
+    if (!k) continue;
+    const iniciales = palabras[0].slice(0, k).map((w) => `${w[0]}.`).join(' ');
+    idx.forEach((i, j) => { cortos[i] = cortar(`${iniciales} ${palabras[j].slice(k).join(' ')}`); });
+  }
+  return cortos;
+}
 
 // Porciones de la torta a partir de las mismas series del gráfico (no se recalcula nada):
 //  - pila de varias series (por ejemplo, compras y gastos por mes): una porción por serie, con su total del período;
@@ -100,7 +120,7 @@ const claveDe = (id, titulo) => id || String(titulo || '').replace(/[\d.,$%–�
 //  - varias series sin apilar: se elige la serie y se reparte por etiqueta;
 //  - tortaUltimo (saldos o existencias en fechas distintas, que no se suman): reparto en la última fecha con datos.
 // Devuelve { motivo } cuando la torta no es una representación válida.
-export function datosTorta({ etiquetas, series, apilado = false, tipoValor = 'moneda', torta = true, motivoTorta = null, tortaUltimo = false, resto = null }, serieSel = 0) {
+export function datosTorta({ etiquetas, series, apilado = false, tipoValor = 'moneda', torta = true, motivoTorta = null, tortaUltimo = false, resto = null, maxPorciones = MAX_PORCIONES }, serieSel = 0) {
   if (torta === false) return { motivo: motivoTorta || 'La torta no aplica: este gráfico compara indicadores distintos, que no son partes de un mismo total.' };
   if (!['moneda', 'numero'].includes(tipoValor)) return { motivo: 'La torta necesita importes o cantidades que sumen un total; este gráfico muestra otro tipo de valor.' };
   const barras = series.filter((s) => s.tipo !== 'line');
@@ -154,10 +174,10 @@ export function datosTorta({ etiquetas, series, apilado = false, tipoValor = 'mo
     porciones = porciones.map((p) => ({ ...p, valor: -p.valor }));
     notas.push('Todos los valores son negativos: la torta muestra su magnitud (sin signo); la tabla y el detalle conservan el signo original.');
   }
-  if (porciones.length > MAX_PORCIONES) {
+  if (porciones.length > maxPorciones) {
     const orden = [...porciones].sort((a, b) => b.valor - a.valor);
-    const resto = orden.slice(MAX_PORCIONES - 1);
-    porciones = [...orden.slice(0, MAX_PORCIONES - 1), { nombre: `Otros (${resto.length})`, valor: resto.reduce((a, p) => a + p.valor, 0), color: COLOR_OTROS, otros: resto }];
+    const resto = orden.slice(maxPorciones - 1);
+    porciones = [...orden.slice(0, maxPorciones - 1), { nombre: `Otros (${resto.length})`, valor: resto.reduce((a, p) => a + p.valor, 0), color: COLOR_OTROS, otros: resto }];
     notas.push(`«Otros» agrupa ${resto.length} elementos menores y conserva el total; pulse esa porción o «Ver tabla» para consultarlos uno a uno.`);
   }
   const total = porciones.reduce((a, p) => a + p.valor, 0);
@@ -175,7 +195,7 @@ export function datosTorta({ etiquetas, series, apilado = false, tipoValor = 'mo
 // completa en celular). ampliado y alCambiarTipo son de uso interno de esa ventana.
 export function grafico(opciones) {
   const { titulo, etiquetas, series, tipoValor = 'moneda', horizontal = false, apilado = false, alto = 240, alClic = null, nota = null, etiquetasTabla = null,
-    tituloVisible = true, totales = false, id = null, tipoInicial = null, torta = true, motivoTorta = null, tortaUltimo = false, ejeX = null, resto = null, serieTortaInicial = 0,
+    tituloVisible = true, totales = false, id = null, tipoInicial = null, torta = true, motivoTorta = null, tortaUltimo = false, ejeX = null, resto = null, serieTortaInicial = 0, maxPorciones = MAX_PORCIONES,
     ampliado = false, alCambiarTipo = null } = opciones;
   const clave = claveDe(id, titulo);
   const soloLineas = series.length > 0 && series.every((s) => s.tipo === 'line');
@@ -186,7 +206,7 @@ export function grafico(opciones) {
   // (la vista la pide con tipoInicial) y barras para rankings y comparaciones. Si la torta no aplica a estos datos
   // (signos mezclados, por ejemplo), barras.
   let tipo = TIPOS.some((t) => t.id === elegido) ? elegido : tipoInicial || (soloLineas || temporal ? 'lineas' : 'barras');
-  if (!TIPOS.some((t) => t.id === elegido) && tipo === 'torta' && datosTorta({ etiquetas, series, apilado, tipoValor, torta, motivoTorta, tortaUltimo, resto }, serieTortaInicial).motivo) tipo = 'barras';
+  if (!TIPOS.some((t) => t.id === elegido) && tipo === 'torta' && datosTorta({ etiquetas, series, apilado, tipoValor, torta, motivoTorta, tortaUltimo, resto, maxPorciones }, serieTortaInicial).motivo) tipo = 'barras';
   // Varias series sin apilar (ni último corte): la torta reparte una serie a la vez.
   const principales = hayBarras ? series.filter((s) => s.tipo !== 'line') : series;
   // Serie que reparte la torta cuando hay varias sin apilar (p. ej. años): serieTortaInicial = la más reciente.
@@ -300,7 +320,8 @@ export function grafico(opciones) {
     const marcasCat = chico ? { maxRotation: 0, autoSkip: true, autoSkipPadding: 4 } : {};
     const conLeyenda = esc !== 'micro';
     // En miniaturas (micro) el eje de valores se omite: la forma de los datos se ve completa; las cifras, al ampliar.
-    const corta = function (v) { const t = String(this.getLabelForValue(v)); return t.length > largo ? `${t.slice(0, largo - 1)}…` : t; };
+    const cortosEje = new Map(acortarNombres(etiquetas, largo).map((c, i) => [String(etiquetas[i]), c]));
+    const corta = function (v) { const t = String(this.getLabelForValue(v)); return cortosEje.get(t) ?? (t.length > largo ? `${t.slice(0, largo - 1)}…` : t); };
     const nombreTipo = TIPOS.find((t) => t.id === tipo).nombre.toLowerCase();
     lienzo.setAttribute('aria-label', `${titulo} (gráfico de ${nombreTipo}). Use el botón «Tabla» para consultar los datos.`);
     motivoEl.hidden = true;
@@ -311,7 +332,7 @@ export function grafico(opciones) {
     let config;
 
     if (tipo === 'torta') {
-      const d = datosTorta({ etiquetas, series, apilado, tipoValor, torta, motivoTorta, tortaUltimo, resto }, serieTorta);
+      const d = datosTorta({ etiquetas, series, apilado, tipoValor, torta, motivoTorta, tortaUltimo, resto, maxPorciones }, serieTorta);
       if (d.motivo) {
         motivoEl.textContent = d.motivo;
         motivoEl.hidden = !zonaTabla.hidden;
@@ -324,12 +345,12 @@ export function grafico(opciones) {
       zona.style.height = ajustado() ? "" : `${movil ? 300 : 240}px`;
       // Miniatura: nombres acortados en la leyenda (el completo, en la información emergente) y leyenda al lado si el
       // cuadro es más ancho que alto.
-      const nombrePorcion = (n) => (chico && n.length > largo + 4 ? `${n.slice(0, largo + 3)}…` : n);
+      const nombresPorcion = chico ? acortarNombres(d.porciones.map((p) => p.nombre), largo + 4) : d.porciones.map((p) => p.nombre);
       const alLado = chico ? zona.clientWidth > zona.clientHeight * 1.3 : !movil;
       config = {
         type: 'pie',
         data: {
-          labels: d.porciones.map((p) => `${nombrePorcion(p.nombre)} · ${pct(p.valor / d.total)}`),
+          labels: d.porciones.map((p, i) => `${nombresPorcion[i]} · ${pct(p.valor / d.total)}`),
           datasets: [{ data: d.porciones.map((p) => p.valor), backgroundColor: d.porciones.map((p) => p.color), borderColor: '#FFFFFF', borderWidth: chico ? 1 : 2, hoverOffset: 4 }],
         },
         options: {

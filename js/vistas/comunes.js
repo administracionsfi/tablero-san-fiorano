@@ -41,6 +41,8 @@ export const COLS_VENTAS_DOC = [
   { id: 'tercero', titulo: 'Cliente', ancho: 34, principal: true },
   { id: 'nif', titulo: 'NIT' },
   { id: 'canal', titulo: 'Canal' },
+  { id: 'segmentoNombre', titulo: 'Segmento comercial' },
+  { id: 'paisDestino', titulo: 'País de destino', movil: false },
   { id: 'valor', titulo: 'Valor sin IVA', tipo: 'moneda', destacada: true },
   { id: 'impuestos', titulo: 'IVA', tipo: 'moneda' },
   ...origenCols,
@@ -51,6 +53,7 @@ export const COLS_VENTAS_LINEA = [
   { id: 'doc', titulo: 'Documento', valor: (x) => `${x.serie}-${x.numero}` },
   { id: 'tipo', titulo: 'Tipo', valor: (x) => TIPO_DOC[x.tipoDoc] || x.tipoDoc },
   { id: 'tercero', titulo: 'Cliente', ancho: 30 },
+  { id: 'segmentoNombre', titulo: 'Segmento comercial' },
   { id: 'vendedor', titulo: 'Vendedor' },
   { id: 'referencia', titulo: 'Código' },
   { id: 'descripcion', titulo: 'Descripción', ancho: 30, principal: true },
@@ -222,3 +225,36 @@ export function graficoRanking({ id, titulo, filas, etiqueta = (r) => r.nombre, 
     alClic: alClic ? (i) => { if (sel[i]) alClic(sel[i]); } : null,
   });
 }
+
+// Ventas por segmento comercial en el orden fijo de los segmentos (Configuración), con su color propio y, si hay
+// período de comparación, el valor de ese período. Con filtro de segmento, solo ese segmento.
+export function filasSegmentos(m, items, itemsAnt = null, segFiltro = '') {
+  const segs = (m.segmentos?.segmentos || []).filter((s) => !segFiltro || s.id === segFiltro);
+  const total = items.reduce((a, x) => a + x.valor, 0);
+  const suma = (arr, id) => arr.filter((x) => x.segmento === id).reduce((a, x) => a + x.valor, 0);
+  return segs.map((s) => {
+    const its = items.filter((x) => x.segmento === s.id);
+    const valor = its.reduce((a, x) => a + x.valor, 0);
+    const anterior = itemsAnt ? suma(itemsAnt, s.id) : null;
+    const v = variacion(valor, anterior);
+    return {
+      id: s.id, nombre: s.nombre, color: s.color, orden: s.orden, items: its, valor,
+      clientes: new Set(its.filter((x) => x.tipoDoc === 'factura').map((x) => x.terceroId)).size,
+      docs: new Set(its.map((x) => x.docK)).size,
+      part: total ? valor / total : null, anterior, varAbs: v.abs, varPct: v.pct, motivo: v.motivo || '',
+    };
+  });
+}
+
+// Homologación cliente → segmento (descargas): identificador, nombre original, alias verificado, segmento y regla.
+export const COLS_SEGMENTO_CLIENTE = [
+  { id: 'terceroId', titulo: 'Identificador' },
+  { id: 'codigos', titulo: 'Código de cliente', valor: (r) => (r.codigos || []).join(', ') },
+  { id: 'nits', titulo: 'NIT', valor: (r) => (r.nits || []).join(', ') },
+  { id: 'nombres', titulo: 'Nombre original', valor: (r) => (r.nombres || []).join(' | ') },
+  { id: 'alias', titulo: 'Alias verificado' },
+  { id: 'segmentoNombre', titulo: 'Segmento comercial', valor: (r) => r.segmentoNombre || '' },
+  { id: 'pais', titulo: 'País de destino' },
+  { id: 'regla', titulo: 'Regla aplicada' },
+  { id: 'valor', titulo: 'Ventas netas sin IVA', tipo: 'moneda' },
+];

@@ -13,7 +13,7 @@ const ordenCat = (a, b) => {
 };
 
 // Filtros globales sin relación documentada con compras (se avisan al inicio de la vista).
-const FILTROS_AJENOS = { cliente: 'Cliente', vendedor: 'Vendedor', banco: 'Banco', cuenta: 'Cuenta' };
+const FILTROS_AJENOS = { cliente: 'Cliente', segmento: 'Segmento comercial', vendedor: 'Vendedor', banco: 'Banco', cuenta: 'Cuenta' };
 
 // Los ajustes vienen en negativo y se comparan por magnitud: se redacta el sentido en palabras
 // para no mostrar «−$ 153 M ▲ +$ 128 M», que se presta a confusión.
