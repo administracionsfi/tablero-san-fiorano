@@ -122,9 +122,35 @@ export function crearAlmacenSupabase(cfg) {
       const { error } = await cli.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
       if (error) throw traducir(error);
     },
+    // Cambia la contraseña del usuario con la sesión iniciada (auth.updateUser). La contraseña no se guarda ni se registra.
+    // Errores con código: same_password, weak_password (requisitos del servidor) y reauthentication_needed (la
+    // configuración de cambio seguro exige un ingreso reciente): este último se marca con e.reautenticar.
     async cambiarClave(nueva) {
       const { error } = await cli.auth.updateUser({ password: nueva });
-      if (error) throw traducir(error);
+      if (!error) return;
+      const codigo = error.code || '';
+      const m = error.message || '';
+      if (codigo === 'reauthentication_needed' || /reauthenticat/i.test(m)) {
+        const e = new Error('Por seguridad, confirme su contraseña actual para continuar.');
+        e.reautenticar = true;
+        throw e;
+      }
+      if (codigo === 'same_password' || /different from the old password/i.test(m)) throw new Error('La nueva contraseña debe ser distinta de la actual.');
+      if (codigo === 'weak_password' || error.name === 'AuthWeakPasswordError') {
+        const motivos = { length: 'es demasiado corta', characters: 'debe combinar los tipos de caracteres que exige el servidor (minúsculas, mayúsculas, números o símbolos)', pwned: 'aparece en filtraciones conocidas; elija otra' };
+        const r = (error.reasons || []).map((x) => motivos[x]).filter(Boolean);
+        throw new Error(r.length ? `La contraseña no cumple los requisitos del servidor: ${r.join('; ')}.` : `La contraseña no cumple los requisitos del servidor. ${m}`.trim());
+      }
+      if (codigo === 'session_not_found' || codigo === 'session_expired' || /Auth session missing/i.test(m)) throw new Error('Su sesión venció. Salga e ingrese de nuevo para cambiar la contraseña.');
+      throw traducir(error);
+    },
+    // Vuelve a ingresar con la contraseña actual del mismo usuario (para el cambio seguro). Si falla, la sesión sigue igual.
+    async reautenticar(claveActual) {
+      const { data } = await cli.auth.getSession();
+      const email = data.session?.user?.email;
+      if (!email) throw new Error('Su sesión venció. Salga e ingrese de nuevo.');
+      const { error } = await cli.auth.signInWithPassword({ email, password: claveActual });
+      if (error) throw /Invalid login credentials/i.test(error.message || '') ? new Error('La contraseña actual no es correcta.') : traducir(error);
     },
 
     async cargarPublicado(progreso) {

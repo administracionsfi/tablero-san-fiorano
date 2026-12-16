@@ -42,7 +42,8 @@ export function crearAlmacenLocal() {
     async iniciarSesion() { return this.sesion(); },
     async cerrarSesion() {},
     async recuperarClave() { throw new Error('No aplica en modo local.'); },
-    async cambiarClave() { throw new Error('No aplica en modo local.'); },
+    async cambiarClave() { throw new Error('No aplica en modo local: aquí no hay contraseñas. Pruebe la función en el tablero publicado.'); },
+    async reautenticar() { throw new Error('No aplica en modo local.'); },
     cambiarRolLocal(nuevo) { try { sessionStorage.setItem('sf_rol_local', nuevo); } catch { /* */ } },
 
     async cargarPublicado(progreso) {

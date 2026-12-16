@@ -94,6 +94,18 @@ button { font: inherit; }
 .logo-acceso { max-width: 210px; width: 70%; height: auto; }
 .marca-empresa { color: var(--gris-7); font-size: .86rem; }
 .form-acceso { display: flex; flex-direction: column; gap: .8rem; }
+/* Mi cuenta (cambio de contraseña del usuario con la sesión iniciada). */
+.btn-cuenta { display: inline-flex; align-items: center; gap: .35rem; }
+.btn-cuenta-icono { width: 17px; height: 17px; flex-shrink: 0; }
+.cuenta-datos { display: grid; grid-template-columns: auto 1fr; gap: .3rem .9rem; margin: 0 0 1rem; font-size: .88rem; }
+.cuenta-datos dt { color: var(--gris-7); }
+.cuenta-datos dd { margin: 0; font-weight: 500; overflow-wrap: anywhere; }
+.cuenta-sub { font-size: .95rem; margin: .4rem 0 .2rem; }
+.form-cuenta { display: flex; flex-direction: column; gap: .8rem; margin-top: .6rem; }
+.form-cuenta .campo-grupo .nota { margin: .2rem 0 0; font-size: .76rem; }
+.cuenta-reautenticar { display: flex; flex-direction: column; gap: .6rem; }
+.cuenta-reautenticar[hidden] { display: none; }
+.form-cuenta .campo[aria-invalid="true"] { border-color: var(--error); }
 
 /* ---------- Estructura ---------- */
 .banda-modo { background: #FFF0C2; color: #5C4300; padding: .45rem 1rem; font-size: .8rem; font-weight: 600; text-align: center; }
@@ -420,6 +432,9 @@ summary { cursor: pointer; font-weight: 600; color: var(--vino); padding: .3rem 
   .cab-empresa-pre, .insignia-con-simulador { display: none; }
   .cab-usuario { flex-wrap: nowrap; }
   .cab-usuario .campo { font-size: .8rem; max-width: 46vw; }
+  /* Mi cuenta: en celular solo el ícono (el nombre va en su etiqueta accesible). */
+  .btn-cuenta-texto { display: none; }
+  .btn-cuenta { min-width: 44px; padding-inline: .5rem; }
   .banda-modo { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: .35rem .8rem; font-size: .72rem; }
   .contenido { padding: .9rem .8rem 6rem; }
   .vista-cab h1 { font-size: 1.4rem; }

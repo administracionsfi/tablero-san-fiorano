@@ -10,6 +10,7 @@ import { abrirModal, cerrarModales, tabla, selector, selectorBuscable, cargando,
 import { destruirGraficos } from './ui/graficos.js';
 import { organizarVista, olvidarAmpliado, abrirInfo, botonInfo, paginarHijos, avisoBreve } from './ui/pantalla.js';
 import { icono } from './ui/iconos.js';
+import { abrirMiCuenta } from './vistas/cuenta.js';
 import { descargarExcel } from './exportar.js';
 import { TIPOS_CARGA } from './ingest/perfiles.js';
 import { TIPO_DOC } from './vistas/comunes.js';
@@ -296,6 +297,9 @@ function montarEstructura() {
       h('span', { class: 'cab-nombre' }, app.sesion.usuario.saludo ? [`${app.sesion.usuario.saludo}, `, h('strong', null, app.sesion.usuario.nombre)] : app.sesion.usuario.nombre), h('span', { class: `insignia insignia-${app.sesion.rol}${app.almacen.modo === 'local' ? ' insignia-con-simulador' : ''}` }, rolTxt),
       app.almacen.modo === 'local' ? h('select', { class: 'campo campo-peq', 'aria-label': 'Simular rol (solo prueba local)', onchange: (e) => { app.almacen.cambiarRolLocal(e.target.value); location.reload(); } },
         h('option', { value: 'gestion', selected: ctx.esGestion }, 'Simular: Gestión'), h('option', { value: 'consulta', selected: !ctx.esGestion }, 'Simular: Consulta')) : null,
+      // Mi cuenta: cualquier usuario (también Consulta) cambia aquí su propia contraseña.
+      h('button', { type: 'button', class: 'btn btn-sec btn-peq btn-cuenta', 'aria-label': 'Mi cuenta', title: 'Mi cuenta', onclick: () => abrirMiCuenta({ almacen: app.almacen, sesion: app.sesion }) },
+        icono('cuenta', { clase: 'icono btn-cuenta-icono' }), h('span', { class: 'btn-cuenta-texto' }, 'Mi cuenta')),
       app.almacen.modo !== 'local' ? h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: async () => { await app.almacen.cerrarSesion(); location.hash = ''; location.reload(); } }, 'Salir') : null));
 
   // La barra de filtros se ubica dentro de cada sección, debajo de su resumen compacto (ver ubicarBarra).
