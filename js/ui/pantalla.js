@@ -1,25 +1,35 @@
-// Pantalla única (pedido de la usuaria, 15/12/2026): cada sección cabe completa en el área visible del navegador, sin
-// desplazamiento vertical ni horizontal. Nada se elimina para que quepa: el detalle se consulta por pestañas, páginas y
-// ventanas.
+// Pantalla única (pedido del 15/12/2026): cada sección cabe completa en el área visible del navegador, sin
+// desplazamiento vertical ni horizontal. Nada se elimina para que quepa.
+//
+// Mosaico (pedido del 15/12/2026, reemplaza las pestañas de informes): al entrar a una sección se ven TODOS
+// sus informes a la vez, cada uno en un cuadro con información real (su gráfica o sus primeras filas). Un cuadro se
+// amplía (botón «Ampliar» o clic en su título) dentro del mismo espacio, con su tabla, búsqueda, orden, páginas y
+// descargas; «Volver a …» (o Esc) regresa al mosaico tal como estaba.
 //
 // organizarVista() toma lo que dibujó la vista y lo reparte así:
-//  - arriba, fijo y compacto: título, tarjetas de cifras, barra de filtros y pestañas propias de la vista;
-//  - abajo, el «escenario», que ocupa el resto de la altura: muestra un informe (tarjeta) a la vez y se elige con
-//    pestañas. Si un informe tiene gráfica y tabla, se ve una de las dos («Gráfica» / «Datos»). Las listas y formularios
-//    largos se reparten en páginas (Anterior / Siguiente);
+//  - arriba, fijo y compacto: título, tarjetas de cifras y barra de filtros;
+//  - abajo, el mosaico, que ocupa el resto de la altura: una cuadrícula con un cuadro por informe (tarjeta). Columnas y
+//    filas se eligen según el número de informes y el espacio libre, para que todos quepan completos. Si un informe
+//    tiene gráfica y tabla, el cuadro muestra la gráfica y la vista ampliada permite elegir («Gráfica» / «Datos»). Las
+//    listas y formularios largos se reparten en páginas dentro de su cuadro;
 //  - las notas, explicaciones y avisos largos pasan a un botón de información (ⓘ); los avisos importantes dejan además
 //    una línea breve visible que abre su texto completo.
-// El tamaño se recalcula al cambiar el de la ventana (ResizeObserver): gráficas y filas de tablas se ajustan al espacio.
+// El tamaño se recalcula al cambiar el de la ventana (ResizeObserver): cuadros, gráficas y filas se ajustan al espacio.
 import { h, nuevoId, guardarPreferencia, leerPreferencia } from '../util/dom.js';
 import { abrirModal, esMovil } from './componentes.js';
 import { icono } from './iconos.js';
 
-// Informe activo de cada sección (y de cada ranura del resumen), recordado en este navegador.
+// Vista elegida en cada informe («Gráfica» / «Datos» de la vista ampliada), recordada en este navegador.
 const CLAVE_ACTIVOS = 'pantalla_activos';
 const activos = () => leerPreferencia(CLAVE_ACTIVOS, {}) || {};
 const recordar = (clave, valor) => { const a = activos(); a[clave] = valor; guardarPreferencia(CLAVE_ACTIVOS, a); };
-// Una sección puede pedir que se abra un informe la próxima vez que se dibuje (p. ej., la cola tras elegir archivos).
-export const elegirInforme = recordar;
+
+// Informe ampliado de la sección en pantalla. Se conserva al volver a dibujarla (por ejemplo, al cambiar un filtro desde
+// la vista ampliada) y se olvida al ir a otra sección (main.js llama a olvidarAmpliado al cambiar de ruta).
+let ampliadoActual = null;
+export const olvidarAmpliado = () => { ampliadoActual = null; };
+// Una sección puede pedir que un informe se abra ampliado la próxima vez que se dibuje.
+export const elegirInforme = (clave, nombre) => { ampliadoActual = { clave, nombre }; };
 
 const SEL_INFO = ':scope > p.nota, :scope > .nota-plegable, :scope > .caja, :scope > .nota-cobertura, :scope > .linea-comparacion, :scope > details:not(.panel-conservar)';
 const esAvisoFuerte = (el) => el.matches('.caja-aviso, .caja-error');
@@ -69,7 +79,7 @@ export function paginarHijos(cont, { alCambiar = null } = {}) {
   const esDl = lista.tagName === 'DL';
   // Unidades que se paginan: cada hijo (en una lista de definiciones, cada término con sus descripciones).
   const unidades = () => {
-    const hijos = [...lista.children].filter((x) => !x.matches('.acciones, .paginador'));
+    const hijos = [...lista.children].filter((x) => !x.matches('.acciones, .paginador, .caja-breve, .caja-larga'));
     if (!esDl) return hijos.map((x) => [x]);
     const u = [];
     for (const x of hijos) { if (x.tagName === 'DT' || !u.length) u.push([x]); else u[u.length - 1].push(x); }
@@ -79,8 +89,11 @@ export function paginarHijos(cont, { alCambiar = null } = {}) {
   let pagina = 0;
   let cuenta = -1;
   const txt = h('span', { class: 'paginador-texto', 'aria-live': 'polite' });
-  const ant = h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: () => ir(pagina - 1) }, '← Anterior');
-  const sig = h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: () => ir(pagina + 1) }, 'Siguiente →');
+  // En los cuadros del mosaico se ven solo las flechas (el nombre sigue en la etiqueta accesible).
+  const ant = h('button', { type: 'button', class: 'btn btn-sec btn-peq btn-pag', 'aria-label': 'Página anterior', onclick: () => ir(pagina - 1) },
+    h('span', { 'aria-hidden': 'true' }, '←'), h('span', { class: 'pag-txt', 'aria-hidden': 'true' }, ' Anterior'));
+  const sig = h('button', { type: 'button', class: 'btn btn-sec btn-peq btn-pag', 'aria-label': 'Página siguiente', onclick: () => ir(pagina + 1) },
+    h('span', { class: 'pag-txt', 'aria-hidden': 'true' }, 'Siguiente '), h('span', { 'aria-hidden': 'true' }, '→'));
   const pie = h('div', { class: 'paginador', hidden: true }, ant, txt, sig);
   cont.classList.add('paginado');
   cont.after(pie);
@@ -188,14 +201,23 @@ function elegirLista(cont) {
 // ---------------------------------------------------------------- Paneles (informes)
 let secuencia = 0;
 
-// Prepara una tarjeta como panel del escenario: encabezado compacto (título, avisos breves, ⓘ, controles) y un cuerpo
-// que ocupa el resto de la altura.
+// Prepara una tarjeta como cuadro del mosaico: encabezado compacto (título, avisos breves, ⓘ, controles, «Ampliar») y
+// un cuerpo que ocupa el resto de la altura.
 function prepararPanel(p, titulo) {
   p.classList.add('panel');
   if (!p.id) p.id = `panel-${++secuencia}`;
-  p.setAttribute('role', 'tabpanel');
+  if (titulo) p.setAttribute('aria-label', titulo);
   let cab = p.querySelector(':scope > .tarjeta-cab');
-  if (!cab) { cab = h('div', { class: 'tarjeta-cab' }); p.prepend(cab); if (titulo) cab.appendChild(h('h2', { class: 'sr-only' }, titulo)); }
+  // Cada cuadro muestra su nombre (en el mosaico no hay pestañas que lo digan).
+  if (!cab) { cab = h('div', { class: 'tarjeta-cab' }); p.prepend(cab); if (titulo) cab.appendChild(h('h2', null, titulo)); }
+  // Si el informe ya trae su propia descarga, la descarga por defecto de sus tablas sobra (no se repite el botón).
+  if ([...p.querySelectorAll('button')].some((b) => !b.classList.contains('tabla-descarga-auto') && /Descargar/.test(b.textContent))) {
+    for (const b of p.querySelectorAll('.tabla-descarga-auto')) {
+      const ac = b.parentElement;
+      b.remove();
+      if (ac?.matches('.tabla-acciones') && !ac.children.length) ac.remove();
+    }
+  }
   // Notas y avisos (también los que estaban en envoltorios simples del cuerpo) → ⓘ y avisos breves.
   const infos = [];
   const recoger = (raiz) => {
@@ -211,10 +233,25 @@ function prepararPanel(p, titulo) {
   const cuerpo = h('div', { class: 'panel-cuerpo' });
   for (const n of [...p.childNodes]) if (n !== cab) cuerpo.appendChild(n);
   p.appendChild(cuerpo);
-  // Si el informe no tiene otro contenido (sin datos, sin permiso, sin extractos), sus avisos son el contenido: se quedan
-  // a la vista en lugar de pasar al ⓘ.
+  // Si el informe no tiene otro contenido (sin datos, sin permiso, sin extractos), sus avisos y resultados (cajas) son el
+  // contenido: se quedan a la vista; las notas explicativas siguen en el ⓘ (si solo hay notas, también se quedan).
   const sinContenido = !textoDe(cuerpo) && !cuerpo.querySelector('table, canvas, svg, img, input, select, textarea, button, .grafico, .tabla-bloque');
-  if (sinContenido && infos.length) { cuerpo.append(...infos); infos.length = 0; fuertes.length = 0; }
+  if (sinContenido && infos.length) {
+    const cajas = infos.filter((el) => el.matches('.caja'));
+    const quedan = cajas.length ? cajas : infos.slice();
+    cuerpo.append(...quedan);
+    for (const el of quedan) infos.splice(infos.indexOf(el), 1);
+    fuertes.length = 0;
+    // Un aviso largo: en la miniatura, su primera frase; el texto completo, en la vista ampliada (no se recorta).
+    for (const el of quedan) {
+      const t = textoDe(el);
+      const breve = primeraFrase(t);
+      if (t.length <= 110 || breve.length >= t.length - 5 || interactivo(el)) continue;
+      const clases = [...el.classList].filter((c) => /^caja/.test(c)).join(' ') || 'nota';
+      el.classList.add('caja-larga');
+      el.before(h('p', { class: `${clases} caja-breve` }, breve, ' ', h('span', { class: 'caja-breve-mas' }, 'Amplíe para ver más.')));
+    }
+  }
   const extra = h('div', { class: 'panel-extra' },
     fuertes.slice(0, 1).map((c) => avisoBreve(c, titulo || 'Aviso')),
     infos.length ? botonInfo(titulo || 'Información', infos, { etiqueta: 'Notas y explicaciones' }) : null);
@@ -253,10 +290,19 @@ function prepararPanel(p, titulo) {
     cuerpo.classList.add('panel-paginado');
     requestAnimationFrame(() => paginarHijos(cuerpo));
   }
+  // «Volver a …» (solo en la vista ampliada) a la izquierda del título; «Ampliar» al final del encabezado.
+  const nombre = titulo || 'Informe';
+  p.botonVolver = h('button', { type: 'button', class: 'btn-volver', hidden: true },
+    icono('volver', { clase: 'icono btn-volver-icono', grosor: 2 }), h('span', { class: 'btn-volver-texto' }, 'Volver'));
+  p.botonAmpliar = h('button', { type: 'button', class: 'btn-ampliar-panel', title: `Ampliar «${nombre}»`, 'aria-label': `Ampliar: ${nombre}` },
+    icono('ampliar', { clase: 'icono btn-ampliar-icono', grosor: 2 }));
+  cab.prepend(p.botonVolver);
+  cab.appendChild(p.botonAmpliar);
   return p;
 }
 
-// Gráfica y tabla (o varias tablas) del mismo informe: se ve una a la vez, elegida con un selector compacto.
+// Gráfica y tabla (o varias tablas) del mismo informe: se ve una a la vez. En el cuadro del mosaico, la primera (la
+// gráfica, si hay); en la vista ampliada, la elegida con un selector compacto («Gráfica» / «Datos»), que se recuerda.
 function selectorBloques(p, cab, bloques, titulo) {
   const nombres = bloques.map((b, i) => b.dataset.nombre
     || (b.matches('.grafico') ? (bloques.filter((x) => x.matches('.grafico')).length > 1 ? `Gráfica ${i + 1}` : 'Gráfica')
@@ -278,103 +324,134 @@ function selectorBloques(p, cab, bloques, titulo) {
     // Los controles de la gráfica (en el encabezado) solo se muestran con la gráfica a la vista.
     for (const c of cab.querySelectorAll('.grafico-controles')) c.hidden = !bloques[i].matches('.grafico');
   }
-  elegir(activo, false);
+  elegir(0, false);
+  p.modoBloques = (ampliado) => elegir(ampliado ? Math.min(bloques.length - 1, Math.max(0, activos()[clave] ?? activo)) : 0, false);
   p.mostrarBloque = (pred) => { const i = bloques.findIndex(pred); if (i >= 0) elegir(i, true); };
 }
 
-// ---------------------------------------------------------------- Pestañas del escenario
-function crearZona(paneles, clave, { etiqueta = 'Informes de esta sección' } = {}) {
-  const zona = h('section', { class: 'zona-informes', 'aria-label': etiqueta });
-  const barra = h('div', { class: 'pantalla-pestanas', role: 'tablist', 'aria-label': etiqueta });
-  const mas = h('select', { class: 'campo campo-peq pestanas-mas', 'aria-label': 'Más informes', hidden: true, onchange: (e) => { if (e.target.value) activar(+e.target.value, true); } });
-  const escenario = h('div', { class: 'pantalla-escenario' });
-  const nombres = paneles.map((p) => p.dataset.corto || textoDe(p.querySelector(':scope > .tarjeta-cab h2, :scope > h2') || { textContent: '' }) || 'Información');
-  const botones = paneles.map((p, i) => {
-    const id = nuevoId('pestana');
-    p.setAttribute('aria-labelledby', id);
-    return h('button', { type: 'button', role: 'tab', id, class: 'pantalla-pestana', 'aria-controls': p.id, 'aria-selected': 'false', tabindex: '-1', title: nombres[i],
-      onclick: () => activar(i, true),
-      onkeydown: (e) => {
-        const vis = botones.filter((b) => !b.hidden);
-        const k = vis.indexOf(e.currentTarget);
-        if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
-          e.preventDefault();
-          const sig = vis[(k + (e.key === 'ArrowRight' ? 1 : vis.length - 1)) % vis.length];
-          sig.focus(); sig.click();
-        }
-      } }, nombres[i]);
-  });
-  barra.append(...botones, mas);
-  paneles.forEach((p) => escenario.appendChild(p));
-  zona.append(barra, escenario);
-  if (paneles.length < 2) barra.hidden = true;
+// ---------------------------------------------------------------- Mosaico de informes
+const mcd = (a, b) => (b ? mcd(b, a % b) : a);
+const mcm = (a, b) => (a * b) / mcd(a, b);
+
+// Escape vuelve al mosaico desde un informe ampliado (si no hay una ventana abierta: esa la cierra componentes.js).
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.defaultPrevented || document.body.classList.contains('con-modal')) return;
+  const z = document.querySelector('.mosaico-con-ampliado');
+  if (z?.reducir) { e.preventDefault(); z.reducir(); }
+});
+
+// Todos los informes a la vista en una cuadrícula que llena el alto libre. columnas: fija el número de columnas
+// (resumen: 2 × 2). volverTexto: rótulo del botón que regresa al mosaico desde un informe ampliado.
+function crearMosaico(paneles, clave, { columnas = null, volverTexto = 'Volver' } = {}) {
+  const zona = h('section', { class: 'mosaico', 'aria-label': 'Informes de esta sección' });
+  const nombres = paneles.map((p) => p.dataset.corto || textoDe(p.querySelector(':scope > .tarjeta-cab h2') || { textContent: '' }) || 'Información');
+  paneles.forEach((p) => zona.appendChild(p));
+  // Con un solo informe, el cuadro ya ocupa todo el espacio: no hace falta ampliarlo.
+  const unico = paneles.length < 2;
+  if (unico) zona.classList.add('mosaico-unico');
   let actual = -1;
-  function activar(i, guardar) {
-    if (i < 0 || i >= paneles.length) return;
+
+  function ampliar(i, { foco = true } = {}) {
+    if (unico || i < 0 || i >= paneles.length) return;
     actual = i;
-    paneles.forEach((p, k) => { p.hidden = k !== i; });
-    botones.forEach((b, k) => { b.setAttribute('aria-selected', String(k === i)); b.tabIndex = k === i ? 0 : -1; b.classList.toggle('activa', k === i); });
-    if (guardar) recordar(clave, nombres[i]);
-    ajustar();
-  }
-  // Las pestañas que no caben en una línea pasan a la lista «Más informes».
-  function ajustar() {
-    if (paneles.length < 2 || !barra.isConnected) return;
-    // Se mide con las pestañas a su ancho natural; al final, si solo queda la activa y aún no cabe, se acorta con «…».
-    barra.classList.add('pestanas-midiendo');
-    try { repartir(); } finally { barra.classList.remove('pestanas-midiendo'); }
-  }
-  function repartir() {
-    botones.forEach((b) => { b.hidden = false; });
-    mas.hidden = true;
-    const ancho = barra.clientWidth;
-    if (barra.scrollWidth <= ancho + 1) return;
-    mas.hidden = false;
-    const reserva = 150;
-    let usado = 0;
-    const ocultos = [];
-    botones.forEach((b, k) => {
-      usado += b.offsetWidth + 4;
-      if (usado > ancho - reserva && k !== actual) { b.hidden = true; ocultos.push(k); }
+    ampliadoActual = { clave, nombre: nombres[i] };
+    zona.classList.add('mosaico-con-ampliado');
+    paneles.forEach((p, k) => {
+      p.classList.toggle('panel-ampliado', k === i);
+      p.botonVolver.hidden = k !== i;
+      p.botonAmpliar.hidden = k === i;
     });
-    // La pestaña activa siempre se ve: si quedó lejos, se ocultan las anteriores que hagan falta.
-    while (barra.scrollWidth > ancho + 1) {
-      const k = botones.findIndex((b, j) => !b.hidden && j !== actual);
-      if (k < 0) break;
-      botones[k].hidden = true; ocultos.push(k);
+    paneles[i].modoBloques?.(true);
+    if (foco) paneles[i].botonVolver.focus({ preventScroll: true });
+  }
+  function reducir({ foco = true } = {}) {
+    if (actual < 0) return;
+    const p = paneles[actual];
+    actual = -1;
+    ampliadoActual = null;
+    zona.classList.remove('mosaico-con-ampliado');
+    for (const x of paneles) {
+      x.classList.remove('panel-ampliado');
+      x.botonVolver.hidden = true;
+      x.botonAmpliar.hidden = unico;
+      x.modoBloques?.(false);
     }
-    const llenar = () => {
-      ocultos.sort((a, b) => a - b);
-      mas.replaceChildren(h('option', { value: '' }, `Más informes (${ocultos.length})`), ...ocultos.map((k) => h('option', { value: String(k) }, nombres[k])));
-      mas.value = '';
-    };
-    llenar();
-    // El texto de la lista cambia su ancho: si aún no cabe, se ocultan más pestañas (la activa se acorta con «…»).
-    let cambio = false;
-    while (barra.scrollWidth > ancho + 1) {
-      const k = botones.findIndex((b, j) => !b.hidden && j !== actual);
-      if (k < 0) break;
-      botones[k].hidden = true; ocultos.push(k); cambio = true;
+    if (foco) p.botonAmpliar.focus({ preventScroll: true });
+  }
+  paneles.forEach((p, i) => {
+    p.botonVolver.querySelector('.btn-volver-texto').textContent = volverTexto;
+    p.botonVolver.setAttribute('aria-label', `${volverTexto} (cerrar «${nombres[i]}» ampliado)`);
+    p.botonVolver.addEventListener('click', () => reducir());
+    p.botonAmpliar.hidden = unico;
+    p.botonAmpliar.addEventListener('click', () => ampliar(i));
+    // Clic en el título del cuadro: también amplía (el botón «Ampliar» es el acceso con teclado).
+    const h2 = p.querySelector(':scope > .tarjeta-cab > h2');
+    if (h2 && !unico) {
+      h2.classList.add('panel-titulo-ampliable');
+      h2.title = `${textoDe(h2)} · pulse para ampliar`;
+      h2.addEventListener('click', () => { if (actual !== i) ampliar(i); });
     }
-    if (cambio) llenar();
+  });
+
+  // Columnas y filas: se prueba cada número de columnas y se elige el que deja cuadros más cercanos a la proporción
+  // buscada (más anchos que altos en computador, casi cuadrados en celular), sin bajar de un tamaño mínimo legible.
+  // La última fila, si queda incompleta, reparte su ancho entre sus cuadros (ninguno queda vacío ni oculto).
+  function distribuir() {
+    const n = paneles.length;
+    const W = zona.clientWidth;
+    const H = zona.clientHeight;
+    if (!n || !W || !H) return;
+    const movil = esMovil();
+    const gap = parseFloat(getComputedStyle(zona).rowGap) || 8;
+    // Formularios y listas (Configuración, Calidad) caben mejor en cuadros casi cuadrados; gráficas, en cuadros anchos.
+    const formularios = paneles.filter((p) => p.querySelector(':scope > .panel-paginado')).length >= n / 2;
+    const objetivo = formularios ? 1 : movil ? 1.2 : 1.7;
+    const minW = movil ? 150 : 240;
+    const minH = movil ? 100 : 160;
+    let mejor = null;
+    // En un celular angosto, como máximo dos columnas (con tres, los cuadros quedan de menos de 120 px).
+    for (let c = 1; c <= Math.min(n, movil ? (W < 480 ? 2 : 3) : 5); c++) {
+      if (columnas && c !== Math.min(columnas, n)) continue;
+      const r = Math.ceil(n / c);
+      const bw = (W - (c - 1) * gap) / c;
+      const bh = (H - (r - 1) * gap) / r;
+      // Cada espacio que la última fila deja sin cuadro resta (sus cuadros se ensanchan y el mosaico queda desparejo).
+      const puntaje = Math.abs(Math.log(bw / bh / objetivo)) + 2 * Math.max(0, (minW - bw) / minW) + 2 * Math.max(0, (minH - bh) / minH) + 0.15 * (c * r - n);
+      if (!mejor || puntaje < mejor.puntaje) mejor = { c, r, puntaje };
+    }
+    const { c, r } = mejor;
+    const ultima = n - (r - 1) * c;
+    const L = mcm(c, ultima);
+    zona.style.setProperty('--m-cols', String(L));
+    zona.style.setProperty('--m-filas', String(r));
+    paneles.forEach((p, k) => p.style.setProperty('--m-span', String(k >= (r - 1) * c ? L / ultima : L / c)));
+    zona.dataset.cuadricula = `${c}×${r}`;
   }
   if ('ResizeObserver' in window) {
-    const ro = new ResizeObserver(() => { if (!barra.isConnected) { ro.disconnect(); return; } ajustar(); });
-    ro.observe(barra);
+    let espera = null;
+    const ro = new ResizeObserver(() => {
+      if (!zona.isConnected) { ro.disconnect(); return; }
+      cancelAnimationFrame(espera);
+      espera = requestAnimationFrame(distribuir);
+    });
+    ro.observe(zona);
   }
-  const guardado = activos()[clave];
-  const inicial = Math.max(0, nombres.indexOf(guardado));
-  activar(inicial, false);
-  zona.activarPanel = (el) => { const i = paneles.findIndex((p) => p === el || p.contains(el)); if (i >= 0) activar(i, true); return i >= 0; };
+  zona.distribuir = distribuir;
+  zona.reducir = reducir;
+  zona.activarPanel = (el) => { const i = paneles.findIndex((p) => p === el || p.contains(el)); if (i >= 0) ampliar(i); return i >= 0; };
+  // Al volver a dibujar la sección con un informe ampliado (por ejemplo, tras cambiar un filtro), sigue ampliado.
+  zona.restaurar = () => {
+    if (ampliadoActual?.clave !== clave) return;
+    const i = nombres.indexOf(ampliadoActual.nombre);
+    if (i >= 0) ampliar(i, { foco: false }); else ampliadoActual = null;
+  };
   return zona;
 }
 
 // ---------------------------------------------------------------- Organizador de la sección
-// raiz: el contenedor principal (main). clave: id de la sección. cifrasEnPanel: en celular, las tarjetas de cifras de
-// los módulos pasan a una pestaña «Cifras» para dejar espacio a los informes.
-// irANuevo: al aparecer un informe que antes no estaba (pasos del asistente de carga), se abre ese informe.
-const nombresPrevios = new Map();
-export function organizarVista(raiz, { clave, titulo = '', irANuevo = false } = {}) {
+// raiz: el contenedor principal (main). clave: id de la sección. En celular (o si ocupan demasiado alto), las tarjetas
+// de cifras de los módulos pasan a un cuadro «Cifras» para dejar espacio a los informes.
+export function organizarVista(raiz, { clave, titulo = '' } = {}) {
   if (raiz.querySelector(':scope > .pantalla')) return null;
   // Contenedores simples (sin clase) de primer nivel se deshacen: sus tarjetas y avisos se reparten como los demás.
   for (const d of [...raiz.querySelectorAll(':scope > div:not([class])')]) d.replaceWith(...d.childNodes);
@@ -424,7 +501,7 @@ export function organizarVista(raiz, { clave, titulo = '', irANuevo = false } = 
     cab.botonesExtra = extra;
   }
 
-  // En celular, las tarjetas de cifras de los módulos (no las del resumen) pasan a la primera pestaña si ocupan
+  // En celular, las tarjetas de cifras de los módulos (no las del resumen) pasan al primer cuadro si ocupan
   // demasiado alto; en computador, si ocupan más de un tercio de la pantalla.
   const kpis = raiz.querySelector(':scope > .kpis, :scope > .bloque-kpis');
   if (kpis && !kpis.matches('.kpis-resumen')) {
@@ -438,23 +515,15 @@ export function organizarVista(raiz, { clave, titulo = '', irANuevo = false } = 
 
   const pantalla = h('div', { class: 'pantalla' });
   paneles.forEach((p) => prepararPanel(p, textoDe(p.querySelector(':scope > .tarjeta-cab h2') || { textContent: '' }) || p.dataset.corto || titulo));
-  const ranuras = [...new Set(paneles.map((p) => p.dataset.ranura).filter(Boolean))];
-  const zonas = [];
-  if (irANuevo) {
-    const nombres = paneles.map((p) => textoDe(p.querySelector(':scope > .tarjeta-cab h2') || { textContent: '' }));
-    const previos = nombresPrevios.get(clave);
-    const nuevo = previos ? nombres.findIndex((n) => n && !previos.includes(n)) : -1;
-    nombresPrevios.set(clave, nombres);
-    if (nuevo >= 0) recordar(clave, paneles[nuevo].dataset.corto || nombres[nuevo]);
-  }
-  if (ranuras.length > 1 && !esMovil()) {
-    pantalla.classList.add('pantalla-ranuras');
-    for (const r of ranuras) zonas.push(crearZona(paneles.filter((p) => p.dataset.ranura === r), `${clave}:${r}`, { etiqueta: `Informes (${r})` }));
-  } else if (paneles.length) {
-    zonas.push(crearZona(paneles, clave));
-  }
-  pantalla.append(...zonas);
+  // Resumen ejecutivo: sus cuatro informes en 2 × 2 (evolución y líneas arriba; clientes y proveedores abajo).
+  const columnas = paneles.some((p) => p.dataset.ranura) ? 2 : null;
+  const volverTexto = clave === 'resumen' ? 'Volver al resumen' : `Volver a ${titulo || 'la sección'}`;
+  const zona = paneles.length ? crearMosaico(paneles, clave, { columnas, volverTexto }) : null;
+  if (zona) pantalla.appendChild(zona);
   raiz.appendChild(pantalla);
-  pantalla.activarPanel = (el) => zonas.some((z) => z.activarPanel(el));
+  // Primera distribución en el acto (sin esperar al observador), para que los cuadros no aparezcan en una columna.
+  zona?.distribuir();
+  zona?.restaurar();
+  pantalla.activarPanel = (el) => !!zona?.activarPanel(el);
   return pantalla;
 }

@@ -1,10 +1,11 @@
 // Construye el modelo analítico a partir de los registros publicados.
 // Reglas clave:
 //  - Ventas: valor = base sin IVA. Las notas crédito ya vienen en negativo: se suman, no se restan otra vez.
-//  - Compras: valor = importe sin IVA por referencia (detalle). Los documentos que solo existen en el
+//  - Compras: valor = importe sin IVA por referencia (detalle). Cada línea va a Compras o a Gastos según su referencia
+//    (no según la serie del documento); ver agruparCompra. Los documentos que solo existen en el
 //    archivo por documento se incorporan con su base, en la categoría «Sin detalle de líneas».
 //  - Entradas de almacén sin factura no suman a compras: se muestran aparte.
-import { ORDEN_CATEGORIAS, ORDEN_GRUPOS, GRUPOS_COMPRA, grupoDeSerie } from './config_defecto.js';
+import { ORDEN_CATEGORIAS, ORDEN_GRUPOS, GRUPOS_COMPRA, grupoDeSerie, grupoDeCategoria, FINALIDAD_PENDIENTE, SIN_DETALLE } from './config_defecto.js';
 
 const aMes = (f) => f.slice(0, 7);
 // Mismo orden de categorías en filtros, tablas y gráficos; las no previstas van al final, alfabéticamente.
@@ -13,15 +14,33 @@ const ordenCategoria = (a, b) => {
   return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || a.localeCompare(b, 'es');
 };
 
+// Código de barras (EAN/GTIN): solo dígitos, de 12 a 14. Las cuentas PUC tienen hasta 10 dígitos.
+const esCodigoBarras = (r) => /^\d{12,14}$/.test(r);
+const empiezaPor = (r, prefijos) => (prefijos || []).some((p) => p && r.startsWith(String(p).trim().toUpperCase()));
+
+// Paso 1: categoría de la referencia (qué se compró).
 export function clasificarCompra(referencia, config) {
   const r = String(referencia || '').trim().toUpperCase();
   const exc = config.excepciones_categoria || {};
   if (exc[r]) return { categoria: exc[r], regla: 'Excepción por referencia' };
   for (const regla of config.reglas_categoria || []) {
-    const ok = regla.alfabetico ? /^[A-Z]/.test(r) : (regla.prefijos || []).some((p) => p && r.startsWith(String(p).toUpperCase()));
-    if (ok) return { categoria: regla.categoria, regla: regla.nota || (regla.alfabetico ? 'Código alfabético' : `Empieza por ${regla.prefijos.join(', ')}`) };
+    const ok = regla.alfabetico ? /^[A-Z]/.test(r) : regla.codigo_barras ? esCodigoBarras(r) : empiezaPor(r, regla.prefijos);
+    if (ok) return { categoria: regla.categoria, regla: regla.nota || (regla.alfabetico ? 'Código alfabético' : regla.codigo_barras ? 'Código de barras' : `Empieza por ${regla.prefijos.join(', ')}`) };
   }
   return { categoria: 'Sin clasificar', regla: 'Ninguna regla coincide' };
+}
+
+// Pasos 2 y 3: grupo (por la categoría) y, en Gastos, finalidad (por la cuenta PUC). Devuelve la categoría que ve cada
+// sección: en Compras, el material o la mercancía; en Gastos, la finalidad. «concepto» conserva la categoría de la regla
+// (p. ej. «Servicios»), solo como dato: un servicio administrativo se cuenta una vez, como gasto administrativo.
+export function agruparCompra(referencia, config) {
+  const cat = clasificarCompra(referencia, config);
+  const grupo = grupoDeCategoria(cat.categoria, config);
+  const base = { concepto: cat.categoria, regla: cat.regla, grupo, reglaGrupo: `Categoría «${cat.categoria}» → ${GRUPOS_COMPRA[grupo]}` };
+  if (grupo !== 'gastos') return { ...base, categoria: cat.categoria };
+  const r = String(referencia || '').trim().toUpperCase();
+  const fin = (config.reglas_finalidad || []).find((x) => empiezaPor(r, x.prefijos));
+  return { ...base, categoria: fin ? fin.finalidad : FINALIDAD_PENDIENTE, reglaFinalidad: fin ? (fin.nota || `Empieza por ${fin.prefijos.join(', ')}`) : 'Ninguna regla de finalidad coincide con la cuenta' };
 }
 
 // Prioridad: línea del archivo → asignación por referencia exacta → regla por prefijo → «Sin línea».
@@ -148,17 +167,19 @@ export function construirModelo(registros, cargasTodas, config) {
   ventasDocs.push(...derivados.values());
 
   // ---------------- Compras ----------------
+  // Cada línea pertenece a un solo grupo (Compras, Gastos o pendiente), según su referencia (agruparCompra): una factura
+  // con materiales y servicios reparte sus líneas, y un proveedor puede tener compras y gastos. La serie del documento
+  // solo decide el grupo de los documentos sin detalle de líneas («grupoSerie» se conserva para trazabilidad y para el
+  // alcance de las cargas «solo gastos» o «solo compras»).
   const sc = config.series_compras || {};
   const tipoCompra = (serie, valor) => sc[serie]?.tipo || (valor < 0 ? 'ajuste' : 'factura');
-  // Compras de inventario o gastos, según la serie (Configuración). Las entradas de almacén sin factura son de inventario.
-  const grupoCompra = (serie, sinFac = false) => (sinFac ? 'compras' : grupoDeSerie(serie, config));
   const idProv = (d) => `PROV:${d.codigo || d.nif || d.tercero}`;
   const docsArchivo = new Map();
   for (const r of tipos.compras_doc) {
     const d = r.datos;
     const k = `${d.serie}|${d.numero}`;
     const doc = {
-      k, docK: k, fecha: r.fecha, ym: aMes(r.fecha), serie: d.serie, numero: d.numero, tipoDoc: tipoCompra(d.serie, r.valor), grupo: grupoCompra(d.serie),
+      k, docK: k, fecha: r.fecha, ym: aMes(r.fecha), serie: d.serie, numero: d.numero, tipoDoc: tipoCompra(d.serie, r.valor), grupoSerie: grupoDeSerie(d.serie, config),
       serieConfigurada: !!sc[d.serie], terceroId: idProv(d), nif: d.nif || '', codigo: d.codigo || '', nombreOriginal: d.tercero,
       baseDoc: r.valor, impuestos: d.impuestos ?? null, total: d.total ?? null, origen: origen(r),
     };
@@ -170,15 +191,15 @@ export function construirModelo(registros, cargasTodas, config) {
   for (const r of tipos.compras_det) {
     const d = r.datos;
     const sinFac = !d.serie || !d.numero || d.numero === '-1' || d.numero === '0';
-    const cat = clasificarCompra(d.referencia, config);
+    const cl = agruparCompra(d.referencia, config);
     const lin = asignarLinea(d.referencia, '', config);
     const it = {
       k: r.clave, docK: `${d.serie}|${d.numero}`, fecha: r.fecha, ym: aMes(r.fecha), serie: d.serie, numero: d.numero,
-      tipoDoc: sinFac ? 'sin_factura' : tipoCompra(d.serie, r.valor), grupo: grupoCompra(d.serie, sinFac), serieConfigurada: sinFac || !!sc[d.serie],
+      tipoDoc: sinFac ? 'sin_factura' : tipoCompra(d.serie, r.valor), grupoSerie: sinFac ? 'compras' : grupoDeSerie(d.serie, config), serieConfigurada: sinFac || !!sc[d.serie],
       terceroId: idProv(d), nif: docsArchivo.get(`${d.serie}|${d.numero}`)?.nif || '', codigo: d.codigo || '', nombreOriginal: d.tercero,
       referencia: d.referencia, descripcion: d.descripcion || '', talla: d.talla || '', color: d.color || '',
       albaran: [d.serie_alb, d.num_alb].filter(Boolean).join('-'), unidades: d.unidades ?? null,
-      valor: r.valor, categoria: cat.categoria, regla: cat.regla, linea: lin.linea, origenLinea: lin.origen, origen: origen(r),
+      valor: r.valor, ...cl, linea: lin.linea, origenLinea: lin.origen, origen: origen(r),
     };
     contar(it.terceroId, d.tercero);
     (sinFac ? sinFactura : lineasCompra).push(it);
@@ -189,31 +210,38 @@ export function construirModelo(registros, cargasTodas, config) {
     if (!dc) {
       const a = docsArchivo.get(l.docK);
       dc = {
-        k: l.docK, docK: l.docK, fecha: a?.fecha || l.fecha, ym: a?.ym || l.ym, serie: l.serie, numero: l.numero, tipoDoc: l.tipoDoc, grupo: l.grupo,
+        k: l.docK, docK: l.docK, fecha: a?.fecha || l.fecha, ym: a?.ym || l.ym, serie: l.serie, numero: l.numero, tipoDoc: l.tipoDoc, grupoSerie: l.grupoSerie,
         serieConfigurada: l.serieConfigurada, terceroId: l.terceroId, nif: a?.nif || '', codigo: l.codigo,
-        baseDoc: a ? a.baseDoc : null, impuestos: a?.impuestos ?? null, sumaLineas: 0, nLineas: 0,
+        baseDoc: a ? a.baseDoc : null, impuestos: a?.impuestos ?? null, sumaLineas: 0, nLineas: 0, valorGrupo: {},
         enArchivoDocumento: !!a, origen: a?.origen || l.origen,
       };
       docsCompra.set(l.docK, dc);
     }
     dc.sumaLineas += l.valor;
     dc.nLineas++;
+    dc.valorGrupo[l.grupo] = (dc.valorGrupo[l.grupo] || 0) + l.valor;
   }
   const itemsCompra = [...lineasCompra];
+  // Documentos sin detalle de líneas: su grupo es el de la serie (sin otra evidencia); en Gastos su finalidad queda pendiente.
   for (const [k, a] of docsArchivo) {
     if (docsCompra.has(k)) continue;
+    const g = a.grupoSerie;
     itemsCompra.push({
-      k: `${k}#documento`, docK: k, fecha: a.fecha, ym: a.ym, serie: a.serie, numero: a.numero, tipoDoc: a.tipoDoc, grupo: a.grupo,
+      k: `${k}#documento`, docK: k, fecha: a.fecha, ym: a.ym, serie: a.serie, numero: a.numero, tipoDoc: a.tipoDoc, grupo: g, grupoSerie: g,
       serieConfigurada: a.serieConfigurada, terceroId: a.terceroId, nif: a.nif, codigo: a.codigo, nombreOriginal: a.nombreOriginal,
       referencia: '', descripcion: 'Documento sin detalle de líneas', talla: '', color: '', albaran: '', unidades: null,
-      valor: a.baseDoc, categoria: 'Sin detalle de líneas', regla: 'El documento no aparece en los archivos de detalle por referencia',
+      valor: a.baseDoc, categoria: SIN_DETALLE, concepto: SIN_DETALLE, regla: 'El documento no aparece en los archivos de detalle por referencia',
+      reglaGrupo: g === 'sin_grupo' ? `La serie ${a.serie} no tiene grupo en Configuración` : `Sin líneas: se usa el grupo de la serie ${a.serie} (${GRUPOS_COMPRA[g]})`,
+      ...(g === 'gastos' ? { reglaFinalidad: `${FINALIDAD_PENDIENTE}: el documento no tiene detalle de cuentas` } : {}),
       linea: 'Sin línea', origenLinea: 'sin', sinLineas: true, origen: a.origen,
     });
-    docsCompra.set(k, { ...a, sumaLineas: null, nLineas: 0, enArchivoDocumento: true });
+    docsCompra.set(k, { ...a, sumaLineas: null, nLineas: 0, valorGrupo: { [g]: a.baseDoc } });
   }
   for (const dc of docsCompra.values()) {
     dc.valor = dc.sumaLineas ?? dc.baseDoc;
     dc.diferencia = dc.sumaLineas !== null && dc.baseDoc !== null ? dc.sumaLineas - dc.baseDoc : null;
+    // Grupos a los que pertenecen sus líneas (un documento puede tener compras y gastos).
+    dc.grupos = ORDEN_GRUPOS.filter((g) => g in dc.valorGrupo);
   }
 
   // ---------------- Bancos ----------------
@@ -297,6 +325,8 @@ export function construirModelo(registros, cargasTodas, config) {
     lineas: unico([...ventasLineas, ...lineasCompra.filter((l) => l.origenLinea !== 'sin'), ...inventario], (x) => x.linea, (x) => x.linea),
     productos: [...productos.entries()].map(([id, d]) => ({ id, nombre: `${id} · ${d}` })).sort((a, b) => a.id.localeCompare(b.id)),
     categorias: [...new Set(itemsCompra.map((x) => x.categoria))].sort(ordenCategoria).map((c) => ({ id: c, nombre: c })),
+    // Cada sección (Compras, Gastos) ofrece solo sus categorías: nunca una lista universal con ceros.
+    categoriasPorGrupo: Object.fromEntries(ORDEN_GRUPOS.map((g) => [g, [...new Set(itemsCompra.filter((x) => x.grupo === g).map((x) => x.categoria))].sort(ordenCategoria).map((c) => ({ id: c, nombre: c }))])),
     grupos: ORDEN_GRUPOS.filter((g) => itemsCompra.some((x) => x.grupo === g)).map((g) => ({ id: g, nombre: GRUPOS_COMPRA[g] })),
     bancos: unico(extractos, (x) => x.banco, (x) => x.banco),
     cuentas: unico(extractos, (x) => x.cuentaId, (x) => x.cuentaId),

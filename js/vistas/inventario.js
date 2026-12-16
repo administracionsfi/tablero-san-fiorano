@@ -91,7 +91,7 @@ export function render(raiz, ctx) {
   raiz.appendChild(tarjeta('Valoración por línea', opc({ id: 'sec-lineas', nota: `Pulse una línea para ver sus referencias. Las existencias se suman dentro de una línea solo si todas sus referencias informan la misma unidad de medida${conUnidad ? '.' : '; este archivo no la informa, por eso aquí se muestran solo por referencia.'}`,
     acciones: h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: () => ctx.descargar({ nombre: nombreDescarga, extra, hojas: [
       { nombre: 'Por línea', columnas: colsLinea, filas: porLinea }, { nombre: 'Referencias', columnas: COLS_INVENTARIO, filas: items }] }) }, 'Descargar Excel') }),
-    porLinea.some((r) => r.valoracion !== null) ? grafico({ id: 'inventario-lineas', ejeX: 'Línea', titulo: `Valoración por línea al ${fecha(q.corte)}`, etiquetas: porLinea.map((r) => r.linea), horizontal: true, alto: 60 + porLinea.length * 34,
+    porLinea.some((r) => r.valoracion !== null) ? grafico({ id: 'inventario-lineas', tipoInicial: 'torta', ejeX: 'Línea', titulo: `Valoración por línea al ${fecha(q.corte)}`, etiquetas: porLinea.map((r) => r.linea), horizontal: true, alto: 60 + porLinea.length * 34,
       series: [{ nombre: 'Valoración', datos: porLinea.map((r) => r.valoracion), color: porLinea.map((r, i) => colorCategoria(r.linea, i)) }],
       alClic: (i) => abrirLinea(porLinea[i]) }) : null,
     tabla({ buscar: false, columnas: colsLinea, filas: porLinea, alClic: abrirLinea, leyenda: 'Valoración por línea' })));

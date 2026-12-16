@@ -56,7 +56,7 @@ export function lineaVariacion(variacion, { tipo = 'moneda', etiquetaComparacion
 //  - si no lo tiene, se abre la ficha sola.
 // Al pasar el cursor, el título emergente muestra la cifra completa y la variación. Un dato no disponible se muestra
 // con un guion «—» (nunca como cero) y su motivo queda en la ficha y en la etiqueta accesible.
-const ICONO_COLOR = { ventas: 'barras', compras: 'compras', gastos: 'gastos', bancos: 'bancos', nc: 'devolucion', ajustes: 'ajuste', inventario: 'inventario', alerta: 'alerta' };
+const ICONO_COLOR = { ventas: 'barras', compras: 'compras', gastos: 'gastos', activos: 'activos', bancos: 'bancos', nc: 'devolucion', ajustes: 'ajuste', inventario: 'inventario', alerta: 'alerta' };
 const ICONO_TIPO = { numero: 'cifra', pct: 'porcentaje', decimal: 'cifra', moneda: 'barras' };
 
 // Ficha pendiente: la toma abrirDetalle (main.js) cuando la tarjeta abre un detalle de registros en el mismo clic.
@@ -228,11 +228,16 @@ export function cargando(texto = 'Cargando…') {
 }
 
 // ---------------- Tabla interactiva ----------------
+// Descarga por defecto de las tablas de los informes: main.js la fija con el contexto (filtros, período, cortes, usuario).
+let descargaPorDefecto = null;
+export const fijarDescargaTablas = (fn) => { descargaPorDefecto = fn; };
 const sinValor = (v) => v === null || v === undefined || v === '';
 
 // ocultarVacias: quita las columnas sin ningún valor en las filas recibidas y lo informa debajo de la tabla,
 // para que «no disponible» no se confunda con cero ni ocupe espacio. La descarga conserva todas las columnas.
 // alDescargar(filasVisibles, { busqueda }): agrega «Descargar Excel» con las mismas filas (y búsqueda) que muestra la tabla.
+// Sin alDescargar, la tabla usa la descarga por defecto (fijarDescargaTablas, en main.js): mismas filas, orden, búsqueda y
+// totales, más la hoja de información (filtros, período, cortes). descargable: false la quita (vistas previas de carga).
 // alFiltrar(filasVisibles): se llama cada vez que cambia el conjunto filtrado (por ejemplo, para un resumen externo).
 // resumenMovil: en celular muestra solo las primeras N filas (tras búsqueda y orden) y un botón «Ver los … registros»
 // que abre la tabla completa en una ventana; los totales siguen calculándose sobre todas las filas.
@@ -259,10 +264,17 @@ const SEL_AJUSTE = '.panel-cuerpo, .modal-grande .modal-cuerpo';
 
 export function tabla(opciones) {
   const { columnas, filas, porPagina = 15, buscar = true, ordenInicial = null, alClic = null, totales = true, vacioTexto = 'Sin registros para los filtros seleccionados.',
-    leyenda = '', acciones = null, ocultarVacias = false, alDescargar = null, alFiltrar = null, resumenMovil = 0, busquedaInicial = '', etiquetaFila = null } = opciones;
+    leyenda = '', acciones = null, ocultarVacias = false, alDescargar = null, alFiltrar = null, resumenMovil = 0, busquedaInicial = '', etiquetaFila = null,
+    descargable = true } = opciones;
   const estado = { q: normalizarTexto(busquedaInicial), orden: ordenInicial, pagina: 0 };
   // Ajuste al espacio: filas por página y grupo de columnas visibles.
   const ajuste = { activo: false, filas: porPagina, grupo: 0, grupos: null, ancho: 0, alto: 0 };
+  // Si otra página (u otro número de filas) trae textos más anchos y la tabla ya no cabe, los grupos de columnas se
+  // vuelven a armar (como máximo dos veces seguidas por tamaño, para no repetir sin fin si ni el grupo mínimo cabe).
+  let midiendoCols = false;
+  let esperaReagrupar = null;
+  let reagrupes = 0;
+  let claveReagrupe = '';
   const tamPagina = () => (ajuste.activo ? ajuste.filas : porPagina);
   const todas = columnas.map((c) => ({ total: ['moneda', 'numero'].includes(c.tipo), ...c, val: c.valor || ((f) => f[c.id]) }));
   const ocultas = ocultarVacias && filas.length ? todas.filter((c) => filas.every((f) => sinValor(c.val(f)))) : [];
@@ -337,8 +349,12 @@ export function tabla(opciones) {
     pintar();
     ajustarFilas();
   }
-  const botonDescarga = alDescargar ? h('button', { type: 'button', class: 'btn btn-sec btn-peq', disabled: !filas.length,
-    onclick: () => alDescargar(filtradas().map((i) => filas[i]), { busqueda: entrada?.value.trim() || '' }) }, 'Descargar Excel') : null;
+  // Descarga propia de la vista o, si no tiene, la descarga por defecto (marcada: si el informe ya trae su propio botón
+  // «Descargar Excel», pantalla.js quita esta para no repetirlo).
+  const auto = !alDescargar && descargable && !!descargaPorDefecto;
+  const descargar = alDescargar || (auto ? (visibles, extra) => descargaPorDefecto({ columnas, filas: visibles, leyenda, ...extra }) : null);
+  const botonDescarga = descargar ? h('button', { type: 'button', class: `btn btn-sec btn-peq${auto ? ' tabla-descarga-auto' : ''}`, disabled: !filas.length,
+    onclick: (e) => descargar(filtradas().map((i) => filas[i]), { busqueda: entrada?.value.trim() || '', boton: e.currentTarget }) }, 'Descargar Excel') : null;
   if (acciones || botonDescarga) barra.appendChild(h('div', { class: 'tabla-acciones' }, acciones, botonDescarga));
   contenedor.appendChild(barra);
   const envoltura = h('div', { class: 'tabla-contenedor', tabindex: '0', role: 'region', 'aria-label': leyenda || 'Tabla de datos' });
@@ -422,13 +438,26 @@ export function tabla(opciones) {
     } else if (paginas > 1) {
       const desde = estado.pagina * pp + 1;
       const hasta = Math.min(idx.length, (estado.pagina + 1) * pp);
+      // En los cuadros del mosaico se ven solo las flechas (el nombre sigue en la etiqueta accesible).
       pie.append(
-        h('button', { type: 'button', class: 'btn btn-sec btn-peq', disabled: estado.pagina === 0, onclick: () => { estado.pagina--; pintar(); } }, '← Anterior'),
+        h('button', { type: 'button', class: 'btn btn-sec btn-peq btn-pag', 'aria-label': 'Página anterior', disabled: estado.pagina === 0, onclick: () => { estado.pagina--; pintar(); } },
+          h('span', { 'aria-hidden': 'true' }, '←'), h('span', { class: 'pag-txt', 'aria-hidden': 'true' }, ' Anterior')),
         h('span', { class: 'tabla-pag' }, `Página ${estado.pagina + 1} de ${paginas}`, h('span', { class: 'tabla-pag-rango' }, ` · ${desde.toLocaleString('es-CO')}–${hasta.toLocaleString('es-CO')}`)),
-        h('button', { type: 'button', class: 'btn btn-sec btn-peq', disabled: estado.pagina >= paginas - 1, onclick: () => { estado.pagina++; pintar(); } }, 'Siguiente →'));
+        h('button', { type: 'button', class: 'btn btn-sec btn-peq btn-pag', 'aria-label': 'Página siguiente', disabled: estado.pagina >= paginas - 1, onclick: () => { estado.pagina++; pintar(); } },
+          h('span', { class: 'pag-txt', 'aria-hidden': 'true' }, 'Siguiente '), h('span', { 'aria-hidden': 'true' }, '→')));
     }
     // Otra página u otro orden pueden cambiar el ancho de la tabla (ajustarAncho se define antes de la primera llamada).
     if (envoltura.isConnected && !ajuste.activo) ajustarAncho();
+    // Otra página, búsqueda, orden o número de filas: se permiten otra vez los reagrupes.
+    const claveVista = `${estado.pagina}|${estado.q}|${estado.orden?.id || ''}${estado.orden?.dir || ''}|${ajuste.filas}`;
+    if (claveVista !== claveReagrupe) { claveReagrupe = claveVista; reagrupes = 0; }
+    if (envoltura.isConnected && ajuste.activo && !midiendoCols && reagrupes < 2) {
+      const t = envoltura.querySelector('table');
+      if (t && t.offsetWidth > envoltura.clientWidth + 1) {
+        cancelAnimationFrame(esperaReagrupar);
+        esperaReagrupar = requestAnimationFrame(() => { reagrupes++; ajuste.ancho = 0; medir(); });
+      }
+    }
   }
 
   // ---- Ajuste al espacio disponible (tabla dentro de un informe o de una ventana grande)
@@ -436,7 +465,8 @@ export function tabla(opciones) {
   // grupo (salvo el primero) por la columna principal.
   function gruposDeColumnas(anchoDisp) {
     colsVis = cols;
-    pintar();
+    midiendoCols = true;
+    try { pintar(); } finally { midiendoCols = false; }
     const t = envoltura.querySelector('table');
     if (!t || t.offsetWidth <= anchoDisp + 1) return null;
     const ths = [...t.tHead.rows[0].cells];
@@ -486,6 +516,8 @@ export function tabla(opciones) {
     const ancho = envoltura.clientWidth;
     const alto = envoltura.clientHeight;
     if (ancho === ajuste.ancho && alto === ajuste.alto) return;
+    // Cambio de tamaño real (no un reagrupe pedido por pintar): se permiten otra vez los reagrupes.
+    if (ajuste.ancho !== 0) reagrupes = 0;
     const cambioAncho = ancho !== ajuste.ancho;
     ajuste.ancho = ancho; ajuste.alto = alto;
     if (cambioAncho) {
@@ -550,6 +582,8 @@ function actualizarInertes() {
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || !pilaModales.length) return;
   e.preventDefault();
+  // Esta pulsación solo cierra la ventana: el informe ampliado detrás sigue ampliado (pantalla.js).
+  e.stopImmediatePropagation();
   pilaModales[pilaModales.length - 1].cerrar();
 });
 const ENFOCABLES = 'button, [href], input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';

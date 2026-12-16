@@ -1,5 +1,6 @@
 // Validaciones de calidad sobre toda la información publicada.
 import { continuidadBancaria, diasCubiertos, mesesDeRango, estadoCobertura } from './consultas.js';
+import { FINALIDAD_PENDIENTE } from './config_defecto.js';
 
 const enCobertura = (fecha, iv) => iv.some(([a, b]) => fecha >= a && fecha <= b);
 
@@ -24,10 +25,41 @@ export function revisarCalidad(m, config) {
     regla: 'Están en el archivo por documento pero no en el detalle. Se incluyen con su base en la categoría «Sin detalle de líneas».',
   });
 
+  // 2b. Separación de Compras, Gastos y Activos (por la referencia de cada línea; ver agruparCompra en datos.js)
+  // Líneas que no se pueden asignar a ningún grupo: se conservan con su importe y se señalan; no se suman en ninguno.
+  const pendGrupo = m.compras.items.filter((x) => x.grupo === 'sin_grupo');
+  add({
+    id: 'pendiente_grupo', titulo: 'Líneas de compra pendientes de determinar su grupo (compra, gasto o activo)', nivel: pendGrupo.length ? 'advertencia' : 'ok',
+    n: pendGrupo.length, monto: pendGrupo.reduce((a, x) => a + x.valor, 0), filas: pendGrupo,
+    regla: `Compras = materias primas, material de envase, material de empaque y mercancía; Gastos = servicios y gastos de funcionamiento o apoyo; Activos = maquinaria y equipo y otros activos. Estas líneas tienen una categoría sin grupo (${[...new Set(pendGrupo.map((x) => x.categoria))].join(', ') || 'ninguna'}): no se suman en Compras, Gastos ni Activos hasta asignarles un grupo en Configuración → Grupo de cada categoría. No se inventa su clasificación ni su importe se vuelve cero.`,
+  });
+  // Gastos sin finalidad identificable: su importe sigue en Gastos (no se suma otra vez como pendiente de grupo).
+  const pendFin = m.compras.items.filter((x) => x.grupo === 'gastos' && (x.categoria === FINALIDAD_PENDIENTE || x.sinLineas));
+  add({
+    id: 'finalidad_pendiente', titulo: 'Gastos con finalidad pendiente de asignación', nivel: pendFin.length ? 'advertencia' : 'ok',
+    n: pendFin.length, monto: pendFin.reduce((a, x) => a + x.valor, 0), filas: pendFin,
+    regla: 'Gastos cuya cuenta no indica administración (PUC 51), ventas (52) ni producción (7), como la cuenta 53 (no operacionales), o documentos de gasto sin detalle de cuentas. Su importe ya está en Gastos; asigne la finalidad en Configuración → Finalidad de los gastos.',
+  });
+  // Informativo: líneas cuyo grupo (por la referencia) difiere del de la serie del documento (antes se agrupaban por serie).
+  const reclas = m.compras.items.filter((x) => !x.sinLineas && x.grupoSerie && x.grupo !== x.grupoSerie);
+  add({
+    id: 'reclasificadas', titulo: 'Líneas en un grupo distinto al de la serie de su documento', nivel: reclas.length ? 'info' : 'ok',
+    n: reclas.length, monto: reclas.reduce((a, x) => a + x.valor, 0), filas: reclas,
+    regla: 'Cada línea va a Compras, Gastos o Activos según su referencia, aunque la serie del documento sea de otro grupo (p. ej. un servicio facturado en una serie de compras, o un activo fijo en una serie de gastos). El importe no cambia: solo el grupo en que se presenta.',
+  });
+  // Líneas cuya fecha está fuera de la cobertura de su grupo (p. ej. una línea de compra dentro de un archivo «solo gastos»):
+  // no se muestran hasta cargar ese grupo para esas fechas. Se señalan para no perderlas de vista.
+  const fueraCob = m.compras.items.filter((x) => !enCobertura(x.fecha, m.cobertura.comprasGrupo?.[x.grupo] || []));
+  add({
+    id: 'fuera_cobertura_grupo', titulo: 'Líneas de compra, gasto o activo fuera del período cargado para su grupo', nivel: fueraCob.length ? 'advertencia' : 'ok',
+    n: fueraCob.length, monto: fueraCob.reduce((a, x) => a + x.valor, 0), filas: fueraCob,
+    regla: 'Un archivo «solo gastos» o «solo compras» cubre solo su grupo. Si trae líneas del otro grupo, esas líneas no se muestran hasta que se cargue ese grupo para las mismas fechas.',
+  });
+
   // 3. Detalle sin documento (solo dentro del período cubierto por el archivo por documento)
   // Un archivo por documento «solo gastos» no cubre los documentos de compras de inventario de esas fechas.
   const ivDoc = (g) => m.cobertura.comprasDocGrupo?.[g || 'sin_grupo'] || m.cobertura.comprasDocumento;
-  const detSinDoc = m.compras.docs.filter((d) => !d.enArchivoDocumento && enCobertura(d.fecha, ivDoc(d.grupo)));
+  const detSinDoc = m.compras.docs.filter((d) => !d.enArchivoDocumento && enCobertura(d.fecha, ivDoc(d.grupoSerie)));
   add({
     id: 'det_sin_doc', titulo: 'Documentos del detalle de compras que no están en el archivo por documento', nivel: detSinDoc.length ? 'advertencia' : 'ok',
     n: detSinDoc.length, monto: detSinDoc.reduce((a, x) => a + x.valor, 0), filas: detSinDoc,

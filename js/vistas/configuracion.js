@@ -3,12 +3,17 @@
 import { h, aviso } from '../util/dom.js';
 import { moneda, numero, pct, fechaHora } from '../util/formato.js';
 import { tarjeta, opc, avisoCaja, confirmar } from '../ui/componentes.js';
-import { CONFIG_DEFECTO, ORDEN_CATEGORIAS, GRUPOS_COMPRA, ORDEN_GRUPOS, grupoDeSerie } from '../modelo/config_defecto.js';
+import { CONFIG_DEFECTO, ORDEN_CATEGORIAS, GRUPOS_COMPRA, ORDEN_GRUPOS, grupoDeSerie, grupoDeCategoria, FINALIDADES_GASTO, FINALIDAD_PENDIENTE } from '../modelo/config_defecto.js';
 import { agrupar } from '../modelo/consultas.js';
 
 const TIPOS_VENTA = [['factura', 'Factura'], ['nota_credito', 'Nota crédito'], ['otro', 'Otro']];
 const TIPOS_COMPRA = [['factura', 'Factura'], ['documento_soporte', 'Documento soporte'], ['ajuste', 'Ajuste / devolución'], ['otro', 'Otro']];
+// Grupo de una serie: solo para documentos sin detalle y para el alcance de las cargas «solo compras» o «solo gastos».
 const GRUPOS = [['compras', 'Compras'], ['gastos', 'Gastos'], ['sin_grupo', 'Sin grupo']];
+// Grupo de una categoría: decide en qué sección (Compras, Gastos o Activos) se presenta cada línea.
+const GRUPOS_CAT = [['compras', 'Compras'], ['gastos', 'Gastos'], ['activos', 'Activos'], ['sin_grupo', 'Pendiente de determinar']];
+// Tipo de regla de categoría: por inicio de la referencia, por código de barras (12 a 14 dígitos) o por código alfabético.
+const TIPOS_REGLA = [['prefijos', 'Empieza por'], ['codigo_barras', 'Código de barras'], ['alfabetico', 'Código alfabético']];
 
 // Editor genérico de filas con campos de texto o selección.
 function editor({ filas, campos, ordenable = false, nuevo }) {
@@ -56,7 +61,9 @@ function pie(ctx, clave, obtener, validar) {
 
 export function render(raiz, ctx) {
   const { m, config } = ctx;
+  // Los umbrales de alertas se editan en Calidad y alertas: un acceso en el encabezado (no ocupa un cuadro del mosaico).
   raiz.appendChild(h('div', { class: 'vista-cab' }, h('h1', null, 'Configuración'),
+    h('button', { type: 'button', class: 'btn-enlace cab-enlace', onclick: () => ctx.irA('calidad', { seccion: 'umbrales' }) }, 'Umbrales de alertas'),
     h('p', { class: 'nota' }, 'Estas reglas definen cómo se interpretan los archivos. Los valores marcados «por confirmar» son propuestas del diagnóstico. Guardar no modifica los registros publicados ni el archivo original; el tablero se recalcula con las nuevas reglas.')));
 
   // ---- Series de ventas
@@ -82,16 +89,34 @@ export function render(raiz, ctx) {
     pie(ctx, 'series_compras', () => Object.fromEntries(edC.datos.filter((s) => s.serie.trim()).map(({ serie, ...r }) => [serie.trim().toUpperCase(), r])))));
 
   // ---- Reglas de categoría de compra
-  const reglas = config.reglas_categoria.map((r) => ({ prefijos: (r.prefijos || []).join(', '), alfabetico: !!r.alfabetico, categoria: r.categoria, nota: r.nota || '' }));
-  const edR = editor({ filas: reglas, ordenable: true, nuevo: () => ({ prefijos: '', alfabetico: false, categoria: '', nota: '' }), campos: [
+  // El tipo conserva las reglas por código de barras y por código alfabético al guardar (no se pierden).
+  const reglas = config.reglas_categoria.map((r) => ({ tipo: r.alfabetico ? 'alfabetico' : r.codigo_barras ? 'codigo_barras' : 'prefijos', prefijos: (r.prefijos || []).join(', '), categoria: r.categoria, nota: r.nota || '' }));
+  const edR = editor({ filas: reglas, ordenable: true, nuevo: () => ({ tipo: 'prefijos', prefijos: '', categoria: '', nota: '' }), campos: [
+    { id: 'tipo', etiqueta: 'Tipo de regla', opciones: TIPOS_REGLA },
     { id: 'prefijos', etiqueta: 'Empieza por (separados por coma)', ayuda: 'p. ej. 5110, 5120' },
-    { id: 'alfabetico', etiqueta: 'O: código alfabético', booleano: true, opciones: [['no', 'No'], ['si', 'Sí']] },
     { id: 'categoria', etiqueta: 'Categoría', ayuda: ORDEN_CATEGORIAS.slice(0, 5).join(', ') }, { id: 'nota', etiqueta: 'Nota' }] });
   const porCat = [...agrupar(m.compras.items, (x) => x.categoria).values()].sort((a, b) => b.valor - a.valor);
   raiz.appendChild(tarjeta('Categorías de compra', opc({ id: 'sec-categorias', nota: 'Se aplica la primera regla (de arriba hacia abajo) cuyo prefijo coincide con el inicio de la referencia. Las referencias son códigos de artículo o cuentas PUC.' }),
     h('p', { class: 'nota' }, `Resultado actual: ${porCat.map((g) => `${g.k} ${moneda(g.valor)}`).join(' · ') || 'sin compras'}.`), edR,
-    pie(ctx, 'reglas_categoria', () => edR.datos.filter((r) => r.categoria.trim() && (r.alfabetico || r.prefijos.trim())).map((r) => ({
-      ...(r.alfabetico ? { alfabetico: true } : { prefijos: r.prefijos.split(',').map((p) => p.trim()).filter(Boolean) }), categoria: r.categoria.trim(), nota: r.nota })))));
+    pie(ctx, 'reglas_categoria', () => edR.datos.filter((r) => r.categoria.trim() && (r.tipo !== 'prefijos' || r.prefijos.trim())).map((r) => ({
+      ...(r.tipo === 'alfabetico' ? { alfabetico: true } : r.tipo === 'codigo_barras' ? { codigo_barras: true } : { prefijos: r.prefijos.split(',').map((p) => p.trim()).filter(Boolean) }),
+      categoria: r.categoria.trim(), nota: r.nota })))));
+
+  // ---- Grupo de cada categoría (Compras, Gastos o Activos). Una categoría sin grupo queda pendiente de determinar.
+  const catsConocidas = [...new Set([...config.reglas_categoria.map((r) => r.categoria), ...Object.values(config.excepciones_categoria || {}),
+    ...Object.keys(CONFIG_DEFECTO.grupos_categoria), ...Object.keys(config.grupos_categoria || {})].filter(Boolean))];
+  const edG = editor({ filas: catsConocidas.map((categoria) => ({ categoria, grupo: grupoDeCategoria(categoria, config) })), nuevo: () => ({ categoria: '', grupo: 'sin_grupo' }),
+    campos: [{ id: 'categoria', etiqueta: 'Categoría' }, { id: 'grupo', etiqueta: 'Grupo', opciones: GRUPOS_CAT }] });
+  raiz.appendChild(tarjeta('Grupo de cada categoría', opc({ id: 'sec-grupos-categoria', nota: 'Decide en qué sección se presenta cada línea: Compras (materias primas, envase, empaque y mercancía), Gastos (servicios y gastos de funcionamiento o apoyo) o Activos (maquinaria y equipo y otros activos). Las líneas de una categoría «Pendiente de determinar» no se suman en ninguna sección y se señalan en Calidad y alertas.' }), edG,
+    pie(ctx, 'grupos_categoria', () => Object.fromEntries(edG.datos.filter((x) => x.categoria.trim()).map((x) => [x.categoria.trim(), x.grupo])))));
+
+  // ---- Finalidad de los gastos (por la cuenta PUC de la línea). Sin regla que coincida: finalidad pendiente de asignación.
+  const edF = editor({ filas: (config.reglas_finalidad || []).map((r) => ({ prefijos: (r.prefijos || []).join(', '), finalidad: r.finalidad, nota: r.nota || '' })), ordenable: true,
+    nuevo: () => ({ prefijos: '', finalidad: FINALIDADES_GASTO[0], nota: '' }), campos: [
+      { id: 'prefijos', etiqueta: 'Cuenta empieza por (separados por coma)', ayuda: 'p. ej. 51' },
+      { id: 'finalidad', etiqueta: 'Finalidad', opciones: FINALIDADES_GASTO.map((x) => [x, x]) }, { id: 'nota', etiqueta: 'Nota' }] });
+  raiz.appendChild(tarjeta('Finalidad de los gastos', opc({ id: 'sec-finalidad', nota: `Se aplica la primera regla (de arriba hacia abajo) cuyo prefijo coincide con el inicio de la cuenta PUC del gasto. Si ninguna coincide, el gasto sigue en Gastos como «${FINALIDAD_PENDIENTE}».` }), edF,
+    pie(ctx, 'reglas_finalidad', () => edF.datos.filter((r) => r.prefijos.trim()).map((r) => ({ prefijos: r.prefijos.split(',').map((p) => p.trim()).filter(Boolean), finalidad: r.finalidad, nota: r.nota })))));
 
   // ---- Excepciones por referencia
   const exc = Object.entries(config.excepciones_categoria || {}).map(([referencia, categoria]) => ({ referencia, categoria }));
@@ -118,7 +143,6 @@ export function render(raiz, ctx) {
   raiz.appendChild(tarjeta('Canal por NIT de cliente', opc({ nota: `Para NIT genéricos (por ejemplo, ventas a consumidor final por la web). ${canales.map((c) => `${c.nif}: ${numero(ventasNif.get(c.nif)?.n || 0)} documentos, ${moneda(ventasNif.get(c.nif)?.valor || 0)}`).join(' · ')} (por confirmar).` }), edN,
     pie(ctx, 'canales_nif', () => Object.fromEntries(edN.datos.filter((x) => x.nif.trim() && x.canal.trim()).map((x) => [x.nif.trim(), x.canal.trim()])))));
 
-  raiz.appendChild(tarjeta('Umbrales de alertas', h('p', null, 'Se editan en ', h('button', { type: 'button', class: 'btn-enlace', onclick: () => ctx.irA('calidad', { seccion: 'umbrales' }) }, 'Calidad y alertas'), '.')));
 }
 
 // Encabezados aceptados para cargar la línea por referencia: la plantilla del tablero («Referencia», «Línea»)

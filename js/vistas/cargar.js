@@ -6,7 +6,6 @@ import { moneda, numero, fecha, fechaHora, pct } from '../util/formato.js';
 import { asignarLinea, PREFIJO_GRUPO } from '../modelo/datos.js';
 import { grupoDeSerie } from '../modelo/config_defecto.js';
 import { tarjeta, opc, tabla, avisoCaja, cargando, confirmar, selector } from '../ui/componentes.js';
-import { elegirInforme } from '../ui/pantalla.js';
 import { leerLibro, detectarEncabezado, encabezadosDe, detectarPerfil, detectarMapeo, interpretar, periodoPrincipal, finDeMes, aNumero, aFecha, fechaEnNombre } from '../ingest/lector.js';
 import { PERFILES, TIPOS_CARGA } from '../ingest/perfiles.js';
 import { leerExtracto, BANCOS } from '../ingest/pdfbanco.js';
@@ -45,8 +44,7 @@ function seleccion(raiz, ctx, repintar) {
       est.cola.push(it);
       if (tipo === 'pdf') pdfs.push(it);
     }
-    // Pantalla única: al elegir archivos se abre la pestaña de la cola, donde se revisa cada uno.
-    if (est.cola.length) elegirInforme('cargar', 'Archivos seleccionados');
+    // La cola de archivos aparece como un cuadro más del mosaico, junto a la selección.
     if (pdfs.length) encolarExtractos(ctx, pdfs, repintar); else repintar();
   };
   entrada.addEventListener('change', () => agregar([...entrada.files]));
@@ -84,8 +82,9 @@ function publicadosDeTipo(m, tipo) {
   switch (tipo) {
     case 'ventas_doc': return m.ventas.docs.filter((d) => d.fuente === 'Documento').map((d) => ({ k: d.k, fecha: d.fecha, valor: d.valor, ambito: '*' }));
     case 'ventas_det': return m.ventas.lineas.map((d) => ({ k: d.k, fecha: d.fecha, valor: d.valor, ambito: '*' }));
-    case 'compras_doc': return [...m.compras.docsArchivo.values()].map((d) => ({ k: d.k, fecha: d.fecha, valor: d.baseDoc, ambito: d.serie, grupo: d.grupo }));
-    case 'compras_det': return [...m.compras.lineas, ...m.compras.sinFactura].map((d) => ({ k: d.k, fecha: d.fecha, valor: d.valor, ambito: d.serie, grupo: d.grupo }));
+    // El alcance de una carga «solo gastos» o «solo compras» son las series de ese grupo (grupoSerie), no el grupo de cada línea.
+    case 'compras_doc': return [...m.compras.docsArchivo.values()].map((d) => ({ k: d.k, fecha: d.fecha, valor: d.baseDoc, ambito: d.serie, grupo: d.grupoSerie }));
+    case 'compras_det': return [...m.compras.lineas, ...m.compras.sinFactura].map((d) => ({ k: d.k, fecha: d.fecha, valor: d.valor, ambito: d.serie, grupo: d.grupoSerie }));
     case 'banco': return m.bancos.extractos.map((e) => ({ k: e.k, fecha: e.hasta, valor: e.saldoFinal, ambito: `${e.banco}|${e.cuenta4}` }));
     case 'inventario': return m.inventario.items.map((d) => ({ k: d.k, fecha: d.corte, valor: d.valoracion, ambito: d.ambito }));
     default: return [];
@@ -501,9 +500,9 @@ function vistaPrevia(raiz, ctx, it, repintar) {
   raiz.appendChild(tarjeta('4. Vista previa y validación', resumen, cuadre, clasif,
     lista(res.notas.errores, 'notas-error'), lista(res.notas.advertencias, 'notas-aviso'),
     h('h3', null, 'Registros interpretados'),
-    tabla({ columnas: colsReg, filas: res.registros, porPagina: 10, leyenda: 'Registros interpretados' }),
+    tabla({ descargable: false, columnas: colsReg, filas: res.registros, porPagina: 10, leyenda: 'Registros interpretados' }),
     res.excluidas.length ? h('details', null, h('summary', null, `Filas excluidas (${numero(res.excluidas.length)})`),
-      tabla({ columnas: [{ id: 'fila', titulo: 'Fila', tipo: 'numero', total: false }, { id: 'err', titulo: 'Motivo', valor: (e) => e.errores.join('; ') },
+      tabla({ descargable: false, columnas: [{ id: 'fila', titulo: 'Fila', tipo: 'numero', total: false }, { id: 'err', titulo: 'Motivo', valor: (e) => e.errores.join('; ') },
         { id: 'v', titulo: 'Valor', tipo: 'moneda', valor: (e) => e.datos[vc] }], filas: res.excluidas, porPagina: 10 })) : null));
 
   raiz.appendChild(tarjeta(corte ? '5. Corte y publicación' : '5. Período y publicación', opc({ nota: corte
@@ -560,7 +559,7 @@ function asistentePdf(raiz, ctx, it, repintar) {
       : avisoCaja('No se pudo verificar el cuadre: el PDF no trae totales de abonos y cargos legibles.', 'info');
     raiz.appendChild(tarjeta('Datos encontrados en el PDF', opc({ nota: 'Cada dato muestra la página y el texto de donde se tomó. Los de confianza baja o no encontrados deben revisarse en el PDF. Los números de cuenta se muestran enmascarados. Los totales de abonos y cargos solo sirven para verificar los saldos: no son ingresos, egresos ni flujo operativo.' }),
       cuadre,
-      tabla({ buscar: false, totales: false, filas: evid.map(([k, v]) => ({ campo: k, valor: v ? (typeof v.valor === 'number' ? moneda(v.valor) : k.startsWith('Cuenta') ? `****${v.valor}` : /^\d{4}-/.test(v.valor) ? fecha(v.valor) : v.valor) : 'No encontrado', pagina: v?.pagina ?? '', confianza: v?.confianza || '—', evidencia: v?.evidencia || '' })),
+      tabla({ descargable: false, buscar: false, totales: false, filas: evid.map(([k, v]) => ({ campo: k, valor: v ? (typeof v.valor === 'number' ? moneda(v.valor) : k.startsWith('Cuenta') ? `****${v.valor}` : /^\d{4}-/.test(v.valor) ? fecha(v.valor) : v.valor) : 'No encontrado', pagina: v?.pagina ?? '', confianza: v?.confianza || '—', evidencia: v?.evidencia || '' })),
         columnas: [{ id: 'campo', titulo: 'Dato' }, { id: 'valor', titulo: 'Valor propuesto' }, { id: 'pagina', titulo: 'Página' }, { id: 'confianza', titulo: 'Confianza' }, { id: 'evidencia', titulo: 'Texto de soporte' }] })));
   }
 

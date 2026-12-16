@@ -25,6 +25,7 @@
   --c-ventas: #DE2826;
   --c-compras: #811826;
   --c-gastos: #E85677;
+  --c-activos: #5B6770; /* gris pizarra: compras de activos (sección propia, 15/12/2026); ≈ 5,8:1 con texto blanco */
   --c-nc: #A81C2E;
   --c-bancos: #3D1B1A;
   --c-ajustes: #9A9A9A;
@@ -211,9 +212,10 @@ button { font: inherit; }
 .kpi-ventas { background: var(--c-ventas); color: #fff; }
 .kpi-compras { background: var(--c-compras); color: #fff; }
 .kpi-gastos { background: var(--c-gastos); color: var(--texto-rosa); }
+.kpi-activos { background: var(--c-activos); color: #fff; }
 .kpi-bancos { background: var(--c-bancos); color: #fff; }
 .kpi-nc { background: var(--c-nc); color: #fff; }
-.kpi-ventas:focus-visible, .kpi-compras:focus-visible, .kpi-bancos:focus-visible, .kpi-nc:focus-visible { outline-color: var(--negro); }
+.kpi-ventas:focus-visible, .kpi-compras:focus-visible, .kpi-activos:focus-visible, .kpi-bancos:focus-visible, .kpi-nc:focus-visible { outline-color: var(--negro); }
 /* Indicadores sin color propio (cantidades, porcentajes, ajustes, inventario): tarjeta blanca con el ícono del color de su métrica. */
 .kpi-neutro .kpi-icono { color: var(--gris-7); }
 .kpi-ajustes .kpi-icono { color: var(--gris-7); }
@@ -227,6 +229,7 @@ button { font: inherit; }
 .ficha-ventas { border-left-color: var(--c-ventas); }
 .ficha-compras { border-left-color: var(--c-compras); }
 .ficha-gastos { border-left-color: var(--c-gastos); }
+.ficha-activos { border-left-color: var(--c-activos); }
 .ficha-bancos { border-left-color: var(--c-bancos); }
 .ficha-nc { border-left-color: var(--c-nc); }
 .ficha-cifra { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .6rem; }
@@ -578,21 +581,178 @@ summary { cursor: pointer; font-weight: 600; color: var(--vino); padding: .3rem 
   .panel-cuerpo .mini-kpis > div { flex-direction: row; align-items: baseline; gap: .35rem; }
   .panel-cuerpo .mini-kpis strong { font-size: .98rem; }
 
-  /* Escenario: pestañas de informes y el informe activo, que llena el alto libre. */
-  .zona-informes { flex: 1 1 0; min-height: 0; min-width: 0; display: flex; flex-direction: column; }
-  .pantalla-ranuras { flex-direction: row !important; gap: .8rem; }
+  /* Pestañas (las de los grupos de datos del registro de origen). */
   .pantalla-pestanas { flex: none; display: flex; align-items: flex-end; gap: .15rem; border-bottom: 1px solid var(--gris-3); min-width: 0; overflow: hidden; }
   .pantalla-pestanas[hidden] { display: none; }
   .pantalla-pestana { flex: 0 1 auto; min-width: 4.5em; background: none; border: 0; border-bottom: 3px solid transparent; padding: .38rem .7rem .3rem; font: inherit; font-size: .84rem; font-weight: 500; color: var(--gris-7); cursor: pointer; white-space: nowrap; max-width: 260px; overflow: hidden; text-overflow: ellipsis; }
   .pantalla-pestana:hover { color: var(--negro); }
   .pantalla-pestana.activa { color: var(--rojo-osc); border-bottom-color: var(--rojo); font-weight: 600; }
   .pantalla-pestana[hidden] { display: none; }
-  .pestanas-mas { width: auto; max-width: 190px; min-width: 8.5em; margin: 0 0 .2rem auto; flex: 0 1 auto; }
-  .pestanas-mas[hidden] { display: none; }
-  .pestanas-midiendo .pantalla-pestana, .pestanas-midiendo .pestanas-mas { flex: none; }
-  .pantalla-escenario { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; padding-top: .45rem; }
-  .pantalla-unica .panel { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; margin: 0; padding: .55rem .8rem .6rem; }
+
+  /* Mosaico (15/12/2026): todos los informes de la sección a la vista, en una cuadrícula que llena el alto libre.
+     pantalla.js fija columnas (--m-cols), filas (--m-filas) y el ancho de cada cuadro (--m-span) según el espacio y
+     el número de informes. Un informe ampliado ocupa toda la cuadrícula; los demás vuelven al cerrar «Volver a …». */
+  .mosaico { flex: 1 1 0; min-height: 0; min-width: 0; display: grid; gap: .5rem;
+    grid-template-columns: repeat(var(--m-cols, 2), minmax(0, 1fr)); grid-template-rows: repeat(var(--m-filas, 1), minmax(0, 1fr)); }
+  .mosaico > .panel { grid-column: span var(--m-span, 1); }
+  .mosaico-unico { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+  .mosaico-unico > .panel { grid-column: 1 / -1; }
+  .mosaico-con-ampliado > .panel:not(.panel-ampliado) { display: none !important; }
+  .mosaico > .panel-ampliado { grid-column: 1 / -1; grid-row: 1 / -1; }
+  .pantalla-unica .panel { min-width: 0; min-height: 0; display: flex; flex-direction: column; margin: 0; padding: .55rem .8rem .6rem; }
   .pantalla-unica .panel[hidden] { display: none; }
+  /* Cuadro del mosaico (no ampliado): encabezado de una línea (título acortado con «…», tipo de gráfica, «Ampliar»). */
+  .mosaico > .panel:not(.panel-ampliado) { padding: .4rem .55rem .45rem; }
+  .mosaico > .panel:not(.panel-ampliado) > .tarjeta-cab { flex-wrap: nowrap; margin-bottom: .2rem; gap: .3rem; }
+  .mosaico > .panel:not(.panel-ampliado) > .tarjeta-cab h2 { font-size: .86rem; flex: 1 1 0; min-width: 0; }
+  .mosaico > .panel:not(.panel-ampliado) > .tarjeta-cab > .panel-extra { margin-right: 0; }
+  .mosaico > .panel:not(.panel-ampliado) .aviso-breve-texto { display: none; }
+  .mosaico > .panel:not(.panel-ampliado) .aviso-breve { padding: .2rem; }
+  .mosaico > .panel:not(.panel-ampliado) .btn-info { width: 26px; height: 26px; }
+  .mosaico > .panel:not(.panel-ampliado) .btn-info-icono { width: 15px; height: 15px; }
+  /* En el cuadro se ve la gráfica; «Gráfica / Datos», «Tabla», notas del gráfico y descargas están en la vista ampliada. */
+  .mosaico > .panel:not(.panel-ampliado) .vistas-bloque,
+  .mosaico > .panel:not(.panel-ampliado) .grafico-ver-tabla,
+  .mosaico > .panel:not(.panel-ampliado) .grafico-info,
+  .mosaico > .panel:not(.panel-ampliado) > .tarjeta-cab .btn:not(.btn-enlace) { display: none; }
+  .mosaico > .panel:not(.panel-ampliado) .grafico-ctl { padding: .28rem .4rem; }
+  /* El «Ampliar» propio de cada gráfica lo reemplaza el del cuadro (que amplía el informe completo). */
+  .mosaico .panel .grafico-ampliar { display: none; }
+  .panel-titulo-ampliable { cursor: pointer; }
+  .mosaico:not(.mosaico-con-ampliado) .panel-titulo-ampliable:hover { color: var(--rojo-osc); text-decoration: underline; text-underline-offset: 3px; }
+  .btn-ampliar-panel { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; padding: 0; margin-left: auto; border: 1px solid var(--gris-3); border-radius: 6px; background: #fff; color: var(--gris-9); cursor: pointer; }
+  .btn-ampliar-panel:hover { border-color: var(--gris-5); color: var(--negro); }
+  .btn-ampliar-panel[hidden] { display: none; }
+  .panel > .tarjeta-cab > .grafico-controles ~ .btn-ampliar-panel, .panel > .tarjeta-cab > .vistas-bloque ~ .btn-ampliar-panel { margin-left: 0; }
+  .btn-ampliar-icono { width: 15px; height: 15px; }
+  .btn-volver { flex: none; display: inline-flex; align-items: center; gap: .3rem; padding: .28rem .65rem .28rem .5rem; border: 1px solid var(--negro); border-radius: 6px; background: var(--negro); color: #fff; font: inherit; font-size: .8rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+  .btn-volver:hover { background: #333; }
+  .btn-volver[hidden] { display: none; }
+  .btn-volver-icono { width: 15px; height: 15px; flex: none; }
+  /* Tablas y páginas dentro del cuadro: registros y páginas con flechas; búsqueda, orden, columnas ocultas y descarga,
+     en la vista ampliada. */
+  .mosaico > .panel:not(.panel-ampliado) .tabla-barra > :not(.tabla-conteo):not(.tabla-cols) { display: none; }
+  .mosaico > .panel:not(.panel-ampliado) .tabla-nota,
+  .mosaico > .panel:not(.panel-ampliado) .tabla-pag-rango,
+  .mosaico > .panel:not(.panel-ampliado) .pag-txt { display: none; }
+  .mosaico > .panel:not(.panel-ampliado) .tabla-ajustada > .tabla-barra { margin-bottom: .2rem; }
+  .mosaico > .panel:not(.panel-ampliado) .tabla-ajustada > .tabla-pie { margin: 0 0 .2rem !important; gap: .35rem; }
+  .mosaico > .panel:not(.panel-ampliado) .btn-pag { min-height: 24px; padding: .05rem .45rem; }
+  .mosaico > .panel:not(.panel-ampliado) .tabla-pag, .mosaico > .panel:not(.panel-ampliado) .paginador-texto, .mosaico > .panel:not(.panel-ampliado) .tabla-conteo { font-size: .74rem; }
+  .mosaico > .panel:not(.panel-ampliado) .paginador { padding-top: .2rem; gap: .5rem; }
+  .mosaico > .panel:not(.panel-ampliado) .tabla th, .mosaico > .panel:not(.panel-ampliado) .tabla td { font-size: .76rem; padding-top: .18rem; padding-bottom: .18rem; }
+  .mosaico > .panel:not(.panel-ampliado) .th-orden { padding-top: .18rem; padding-bottom: .18rem; }
+  /* Textos largos más cortos en el cuadro (el completo, en el título emergente y al ampliar). */
+  .mosaico > .panel:not(.panel-ampliado) .tabla-ajustada .celda-txt, .mosaico > .panel:not(.panel-ampliado) .tabla-ajustada .celda-accion { max-width: 16ch; }
+  .mosaico > .panel:not(.panel-ampliado) .tabla-ajustada .td-principal .celda-accion, .mosaico > .panel:not(.panel-ampliado) .tabla-ajustada .td-principal .celda-txt { max-width: 20ch; }
+  .mosaico > .panel:not(.panel-ampliado) .mini-kpis { margin-bottom: .15rem; }
+  .mosaico > .panel:not(.panel-ampliado) .mini-kpis strong { font-size: .86rem; }
+  .mosaico > .panel:not(.panel-ampliado) .panel-cuerpo { gap: .25rem; }
+  .mosaico > .panel:not(.panel-ampliado) .grafico-cab { margin-bottom: .15rem; }
+  .comparar-periodos { margin: 0; font-size: .78rem; color: var(--gris-7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Cuadros angostos: del tipo de gráfica se ve el activo (pulsarlo pasa al siguiente) y la información va en la vista
+     ampliada. */
+  @container (max-width: 300px) {
+    .mosaico .grafico-tipo[aria-pressed="false"] { display: none; }
+    .mosaico .panel-extra .btn-info { display: none; }
+    .mosaico .tabla-pag { display: none; }
+  }
+  /* Cada cuadro es un contenedor de consulta por ancho y alto: lo que muestra se adapta a su tamaño real. */
+  .mosaico > .panel { container-type: size; }
+  /* Selector propio del informe en su encabezado (por ejemplo, «Línea»): compacto; su nombre sigue en la etiqueta. */
+  .mosaico > .panel:not(.panel-ampliado) > .tarjeta-cab .campo-grupo { flex: 0 1 auto; min-width: 0; width: auto; flex-direction: row; align-items: center; gap: .25rem; }
+  .mosaico > .panel:not(.panel-ampliado) > .tarjeta-cab .campo-grupo .campo-etiqueta { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .mosaico > .panel:not(.panel-ampliado) > .tarjeta-cab .campo-grupo .campo { width: auto; min-width: 70px; max-width: 150px; min-height: 28px; padding: .1rem .4rem; font-size: .76rem; }
+  /* Cuadros bajos: solo la gráfica o la tabla del informe (sus indicadores breves, selectores y notas, al ampliarlo);
+     en formularios y listas, las filas (los botones «Guardar» y «+ Agregar fila», al ampliarlo). */
+  @container (max-height: 300px) {
+    .mosaico > .panel:not(.panel-ampliado) > .panel-ajustado > :not(.grafico):not(.tabla-bloque) { display: none; }
+    .mosaico > .panel:not(.panel-ampliado) > .panel-paginado > .acciones,
+    .mosaico > .panel:not(.panel-ampliado) > .panel-paginado > .btn { display: none; }
+  }
+  /* Cuadros muy bajos: la fila de totales de las tablas, en la vista ampliada (así cabe al menos una fila de datos). */
+  @container (max-height: 175px) {
+    .mosaico > .panel:not(.panel-ampliado) .tabla-ajustada .tabla tfoot { display: none; }
+  }
+  @media (max-width: 860px) {
+    .mosaico { gap: .35rem; }
+    .mosaico > .panel:not(.panel-ampliado) { padding: .3rem .4rem .35rem; }
+  }
+  /* Aviso largo como único contenido de un informe: en el cuadro, su primera frase; completo, al ampliarlo. */
+  .caja-breve { display: none; }
+  .caja-breve-mas { color: var(--gris-7); font-size: .9em; }
+  @container (max-height: 300px) {
+    .mosaico > .panel:not(.panel-ampliado) .caja-breve { display: block; margin: 0; }
+    .mosaico > .panel:not(.panel-ampliado) .caja-larga { display: none; }
+  }
+  /* Cuadros angostos (celular, columnas estrechas): sin los enlaces «Ver todos» del encabezado (el cuadro se amplía al
+     pulsar su título o «Ampliar»; el módulo se abre desde su tarjeta de cifra). */
+  @container (max-width: 420px) {
+    .mosaico > .panel:not(.panel-ampliado) > .tarjeta-cab > .btn-enlace,
+    .mosaico > .panel:not(.panel-ampliado) > .tarjeta-cab > span:has(> .btn-enlace) { display: none; }
+  }
+  /* Miniaturas (celular): cuadros angostos y bajos. Encabezado de una línea más bajo; en las tablas, el número de
+     registros y las primeras filas (otras columnas y páginas, búsqueda y descarga, al ampliar); cifras en líneas
+     compactas. Nada se recorta: lo que no cabe en la miniatura se ve en la vista ampliada. */
+  @media (max-width: 860px) { @container (max-height: 260px) {
+    .mosaico > .panel:not(.panel-ampliado) > .tarjeta-cab { margin-bottom: .1rem; gap: .2rem; }
+    .mosaico > .panel:not(.panel-ampliado) > .tarjeta-cab h2 { font-size: .74rem; line-height: 1.15; }
+    .mosaico > .panel:not(.panel-ampliado) .btn-ampliar-panel { width: 24px; height: 24px; }
+    .mosaico > .panel:not(.panel-ampliado) .btn-ampliar-icono { width: 13px; height: 13px; }
+    .mosaico > .panel:not(.panel-ampliado) .grafico-ctl { padding: .12rem .28rem; min-height: 0; }
+    .mosaico > .panel:not(.panel-ampliado) .aviso-breve { padding: .1rem; }
+    .mosaico > .panel:not(.panel-ampliado) > .tarjeta-cab .campo-grupo .campo { min-width: 60px; max-width: 96px; min-height: 24px; font-size: .68rem; padding: 0 .25rem; }
+    .mosaico > .panel:not(.panel-ampliado) .tabla-cols,
+    .mosaico > .panel:not(.panel-ampliado) .tabla-pie,
+    .mosaico > .panel:not(.panel-ampliado) .tabla-ajustada .tabla tfoot { display: none; }
+    .mosaico > .panel:not(.panel-ampliado) .tabla-ajustada > .tabla-barra { margin-bottom: .1rem; min-height: 0; }
+    .mosaico > .panel:not(.panel-ampliado) .tabla-conteo { font-size: .66rem; }
+    .mosaico > .panel:not(.panel-ampliado) .tabla th, .mosaico > .panel:not(.panel-ampliado) .tabla td { font-size: .66rem; padding: .06rem .25rem; line-height: 1.2; }
+    .mosaico > .panel:not(.panel-ampliado) .th-orden { padding: .06rem .25rem; }
+    .mosaico > .panel:not(.panel-ampliado) .tabla-ajustada .celda-txt, .mosaico > .panel:not(.panel-ampliado) .tabla-ajustada .celda-accion { max-width: 11ch; }
+    .mosaico > .panel:not(.panel-ampliado) .tabla-ajustada .td-principal .celda-accion, .mosaico > .panel:not(.panel-ampliado) .tabla-ajustada .td-principal .celda-txt { max-width: 13ch; }
+    .mosaico > .panel:not(.panel-ampliado) .paginador { padding-top: .1rem; gap: .3rem; }
+    .mosaico > .panel:not(.panel-ampliado) .btn-pag { min-height: 22px; padding: 0 .4rem; }
+    /* Cifras: una línea por cifra (nombre y valor). */
+    .mosaico > .panel:not(.panel-ampliado) .kpis { grid-template-columns: minmax(0, 1fr); gap: .15rem; }
+    .mosaico > .panel:not(.panel-ampliado) .kpi { min-height: 0; flex-direction: row; align-items: baseline; justify-content: space-between; gap: .3rem; padding: .12rem .35rem; border-radius: 5px; box-shadow: none; }
+    .mosaico > .panel:not(.panel-ampliado) .kpi-icono, .mosaico > .panel:not(.panel-ampliado) .kpi-marca { display: none; }
+    .mosaico > .panel:not(.panel-ampliado) .kpi-titulo { font-size: .64rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+    .mosaico > .panel:not(.panel-ampliado) .kpi-cab { min-width: 0; flex: 1 1 auto; }
+    .mosaico > .panel:not(.panel-ampliado) .kpi-valor { font-size: .76rem; flex: none; }
+    /* Alertas y validaciones: el nombre y la cifra de cada una (la regla, el detalle y «Revisar», al ampliar). */
+    .mosaico > .panel:not(.panel-ampliado) .alerta > :not(.alerta-cab),
+    .mosaico > .panel:not(.panel-ampliado) .calidad-item > :not(.calidad-cab) { display: none; }
+    .mosaico > .panel:not(.panel-ampliado) .alerta, .mosaico > .panel:not(.panel-ampliado) .calidad-item { padding: .2rem .35rem; margin: 0 0 .2rem; font-size: .68rem; }
+    .mosaico > .panel:not(.panel-ampliado) .caja-breve-mas { display: none; }
+    /* Avisos y estados vacíos dentro de la miniatura: letra y márgenes pequeños. */
+    .mosaico > .panel:not(.panel-ampliado) .panel-cuerpo > .caja, .mosaico > .panel:not(.panel-ampliado) .panel-cuerpo > .vacio { font-size: .66rem; line-height: 1.25; padding: .2rem .35rem; margin: 0; }
+    /* Editores (Configuración) en miniatura: campos de una sola línea. */
+    .mosaico > .panel:not(.panel-ampliado) .tabla-editor td::before { font-size: .6rem; }
+    .mosaico > .panel:not(.panel-ampliado) .tabla-editor .campo { min-height: 22px; font-size: .68rem; }
+  } }
+  /* Editores de Configuración en cuadros angostos: cada fila es una tarjeta compacta (como en celular). */
+  @container (max-width: 640px) {
+    .mosaico > .panel:not(.panel-ampliado) .tabla-editor thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+    .mosaico > .panel:not(.panel-ampliado) .tabla-editor, .mosaico > .panel:not(.panel-ampliado) .tabla-editor tbody { display: block; width: 100%; }
+    .mosaico > .panel:not(.panel-ampliado) .tabla-editor tbody tr { position: relative; display: grid; grid-template-columns: repeat(auto-fit, minmax(68px, 1fr)); gap: .1rem .35rem; padding: .2rem 1.9rem .25rem .35rem; margin-bottom: .2rem; border: 1px solid var(--gris-2); border-radius: 6px; background: #fff; }
+    .mosaico > .panel:not(.panel-ampliado) .tabla-editor td { display: block; padding: 0; min-width: 0; border: 0; text-align: left; }
+    .mosaico > .panel:not(.panel-ampliado) .tabla-editor td::before { content: attr(data-titulo); display: block; font-size: .66rem; color: var(--gris-7); font-weight: 500; }
+    .mosaico > .panel:not(.panel-ampliado) .tabla-editor .campo { width: 100%; min-width: 0; min-height: 26px; padding: .05rem .3rem; font-size: .74rem; }
+    .mosaico > .panel:not(.panel-ampliado) .tabla-editor td.celda-acciones { position: absolute; top: .2rem; right: .2rem; display: flex; flex-direction: column; gap: .1rem; }
+    .mosaico > .panel:not(.panel-ampliado) .tabla-editor td.celda-acciones::before { content: none; }
+    .mosaico > .panel:not(.panel-ampliado) .tabla-editor .btn-icono { width: 24px; height: 24px; min-height: 0; font-size: .8rem; }
+    /* Editor sin filas: se dice (sin encabezados a la vista, el cuadro parecería vacío). */
+    .mosaico > .panel:not(.panel-ampliado) .tabla-editor tbody:empty::after { content: "Sin filas configuradas. Amplíe el cuadro para agregar."; display: block; padding: .3rem 0; font-size: .78rem; color: var(--gris-7); }
+  }
+  /* Editores en miniatura de celular: cada fila, su primer dato como ficha (los demás campos, al ampliar). */
+  @media (max-width: 860px) { @container (max-height: 260px) {
+    .mosaico > .panel:not(.panel-ampliado) .tabla-editor tbody { display: flex; flex-wrap: wrap; gap: .2rem; }
+    .mosaico > .panel:not(.panel-ampliado) .tabla-editor tbody tr { display: block; padding: .1rem .2rem; margin: 0; }
+    .mosaico > .panel:not(.panel-ampliado) .tabla-editor td:not(:first-child) { display: none; }
+    .mosaico > .panel:not(.panel-ampliado) .tabla-editor td::before { content: none; }
+    .mosaico > .panel:not(.panel-ampliado) .tabla-editor td:first-child .campo { width: 7.5em; }
+  } }
   .panel > .tarjeta-cab { flex: none; flex-direction: row; align-items: center; flex-wrap: wrap; justify-content: flex-start; margin-bottom: .3rem; min-width: 0; gap: .3rem .5rem; }
   .panel > .tarjeta-cab > .panel-extra ~ * { margin-left: 0; }
   .panel > .tarjeta-cab > .vistas-bloque, .panel > .tarjeta-cab > .grafico-controles { margin-left: auto; }
@@ -825,7 +985,7 @@ summary { cursor: pointer; font-weight: 600; color: var(--vino); padding: .3rem 
 /* ---------- Marca de agua ----------
    Corazón low-poly de SEN ÍNTIMO en contorno, como en la hoja membrete del manual de marca (p. 24): calcado de
    assets/icono.png sin cambiar color (rosa de marca) ni proporciones. Opción B aprobada el 11/12/2026 y conservada,
-   a pedido de la usuaria, en el diseño «Claro y compacto»: va encima del contenido y muy tenue, fija en la esquina
+   a pedido, en el diseño «Claro y compacto»: va encima del contenido y muy tenue, fija en la esquina
    inferior derecha y cortada por el borde. Queda debajo de la cabecera (30), la barra inferior del celular (40), las
    ventanas (60) y los avisos (80); no recibe clics, no la leen los lectores de pantalla y no se imprime. */
 body::after {

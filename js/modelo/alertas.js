@@ -88,13 +88,13 @@ export function calcularAlertas(m, f, config, calidad) {
     const rk = ranking(cc.items, (x) => x.terceroId, (x) => x.tercero);
     const c = concentracion(rk);
     if (c.top5 !== null && c.top5 * 100 > u.concentracion_proveedor_top5_pct) {
-      // «Revisar» abre la sección (Compras o Gastos) del grupo elegido o, sin grupo, la del grupo con más valor del primer proveedor.
+      // «Revisar» abre la sección (Compras, Gastos o Activos) del grupo elegido o, sin grupo, la del grupo con más valor del primer proveedor.
       const porGrupo = {};
       for (const x of rk[0].items || []) porGrupo[x.grupo] = (porGrupo[x.grupo] || 0) + x.valor;
       const g = f.grupo || Object.entries(porGrupo).sort((a, b) => b[1] - a[1])[0]?.[0];
       out.push({ nivel: 'media', grupo: 'Concentración', titulo: 'Concentración en los 5 principales proveedores', valor: pct(c.top5),
         detalle: `Los 5 principales proveedores concentran esa proporción de las compras netas del período (primero: ${rk[0].nombre}).`,
-        regla: `Participación de los 5 primeros proveedores en compras netas; alerta si supera ${u.concentracion_proveedor_top5_pct} %.`, ir: { vista: g === 'gastos' ? 'gastos' : 'compras', seccion: 'proveedores' } });
+        regla: `Participación de los 5 primeros proveedores en compras netas; alerta si supera ${u.concentracion_proveedor_top5_pct} %.`, ir: { vista: ['gastos', 'activos'].includes(g) ? g : 'compras', seccion: 'proveedores' } });
     }
   }
 

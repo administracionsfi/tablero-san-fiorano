@@ -14,7 +14,7 @@ const SEL_AJUSTE = '.panel-cuerpo, .modal-grande .modal-cuerpo';
 // vino, gastos rosado, bancos vino muy oscuro, devoluciones y notas crédito carmesí.
 export const COLORES = {
   ventas: '#DE2826', ventasAnt: '#F0A3A1', nc: '#A81C2E', compras: '#811826', comprasAnt: '#C9959C',
-  gastos: '#E85677', gastosAnt: '#F5BCC9', neutro: '#B5B5B5',
+  gastos: '#E85677', gastosAnt: '#F5BCC9', activos: '#5B6770', activosAnt: '#ADB4B9', neutro: '#B5B5B5',
   ajustes: '#9A9A9A', bancos: '#3D1B1A', bancosSerie: ['#3D1B1A', '#DE2826', '#811826', '#E85677', '#6E6E6E', '#A81C2E'],
 };
 // Categorías de compra: tonos bien diferenciados, en el orden de ORDEN_CATEGORIAS (es el orden de apilado).
@@ -26,6 +26,9 @@ export const PALETA_CATEGORIAS = {
   'Mercancía': '#9E2A3B', 'Materias primas': '#D2691E', 'Material de empaque': '#2A9D8F', 'Servicios': '#4F6BD8',
   'Gastos': '#B38600', 'Costos indirectos de producción': '#E85677', 'Maquinaria y equipo': '#3B8A3E', 'Otros activos': '#7B5CC4',
   'Sin detalle de líneas': '#D9D4D2', 'Sin clasificar': '#000000',
+  // Compras (material de envase) y Gastos por finalidad. Provisional: falta validar la paleta con el método OKLab.
+  'Material de envase': '#7B5CC4', 'Gastos administrativos': '#4F6BD8', 'Gastos de producción': '#E85677', 'Gastos de ventas': '#B38600',
+  'Finalidad pendiente de asignación': '#6E6E6E',
   // Líneas de producto (catálogo maestro): mismo color en Resumen y en Líneas y productos.
   'Cosméticos y lubricantes': '#DE2826', 'Juguetes': '#3D1B1A', 'Testers': '#E85677', 'Productos no fabricados': '#C9A227',
   'Material de empaque y envase': '#A81C2E', 'Materia prima líquida': '#811826', 'Materia prima sólida': '#5E7C8A', 'Sin línea': '#B5B5B5',
@@ -179,7 +182,11 @@ export function grafico(opciones) {
   const hayBarras = series.some((s) => s.tipo !== 'line');
   const temporal = etiquetas.length > 0 && etiquetas.every((e) => RE_TIEMPO.test(String(e).trim()));
   const elegido = (leerPreferencia(CLAVE_TIPOS, {}) || {})[clave];
-  let tipo = TIPOS.some((t) => t.id === elegido) ? elegido : tipoInicial || (soloLineas ? 'lineas' : 'barras');
+  // Tipo por defecto (si no se ha elegido otro en este navegador): líneas para series de tiempo, torta para composición
+  // (la vista la pide con tipoInicial) y barras para rankings y comparaciones. Si la torta no aplica a estos datos
+  // (signos mezclados, por ejemplo), barras.
+  let tipo = TIPOS.some((t) => t.id === elegido) ? elegido : tipoInicial || (soloLineas || temporal ? 'lineas' : 'barras');
+  if (!TIPOS.some((t) => t.id === elegido) && tipo === 'torta' && datosTorta({ etiquetas, series, apilado, tipoValor, torta, motivoTorta, tortaUltimo, resto }, serieTortaInicial).motivo) tipo = 'barras';
   // Varias series sin apilar (ni último corte): la torta reparte una serie a la vez.
   const principales = hayBarras ? series.filter((s) => s.tipo !== 'line') : series;
   // Serie que reparte la torta cuando hay varias sin apilar (p. ej. años): serieTortaInicial = la más reciente.
@@ -213,8 +220,14 @@ export function grafico(opciones) {
 
   // Selector compacto: ícono y nombre corto (solo el ícono cuando el informe es angosto); el nombre completo queda en la
   // etiqueta accesible y en el título emergente.
+  // En un cuadro angosto del mosaico se ve solo el tipo activo: pulsarlo pasa al siguiente (Torta → Barras → Líneas).
   const botones = TIPOS.map((t) => h('button', { type: 'button', class: 'grafico-tipo grafico-ctl', dataset: { tipo: t.id }, 'aria-pressed': String(t.id === tipo), title: t.nombre, 'aria-label': t.nombre,
-    onclick: () => { if (!zonaTabla.hidden) mostrarTabla(false); cambiar(t.id); } },
+    onclick: (e) => {
+      if (!zonaTabla.hidden) mostrarTabla(false);
+      const solo = botones.every((b) => b === e.currentTarget || !b.getClientRects().length);
+      if (solo && t.id === tipo) { cambiar(TIPOS[(TIPOS.findIndex((x) => x.id === tipo) + 1) % TIPOS.length].id); return; }
+      cambiar(t.id);
+    } },
   icono(t.icono, { clase: 'icono grafico-ctl-icono', grosor: 2 }), h('span', { class: 'grafico-ctl-texto', 'aria-hidden': 'true' }, t.corto || t.nombre)));
   // Ampliar: la ventana grande reutiliza las mismas opciones (datos, clic al detalle, notas). El tipo elegido allí
   // también se aplica al gráfico de la sección.
@@ -248,6 +261,17 @@ export function grafico(opciones) {
   const totalUna = numsUna.length && numsUna.every((v) => v >= 0) ? numsUna.reduce((a, v) => a + v, 0) : null;
   const conPct = (v) => (totalUna && typeof v === 'number' ? ` (${pct(v / totalUna)} del total)` : '');
 
+  // Tamaño del cuadro del mosaico: en los pequeños, letra y marcas compactas (miniatura); en los muy pequeños, sin
+  // leyenda (los nombres siguen en la información emergente, en la tabla y en la vista ampliada). null = sin medidas aún.
+  const escala = () => {
+    if (ampliado) return 'normal';
+    const w = zona.clientWidth;
+    const a = zona.clientHeight;
+    if (!w || !a) return null;
+    return a < 100 || w < 200 ? 'micro' : a < 170 || w < 320 ? 'mini' : 'normal';
+  };
+  let escalaDibujada = null;
+
   let ch = null;
   function cambiar(t) {
     if (t === tipo) return;
@@ -265,9 +289,17 @@ export function grafico(opciones) {
     if (ch) { activos.delete(ch); ch.destroy(); ch = null; }
     if (!window.Chart || !lienzo.isConnected) return;
     const movil = esMovil();
-    const fuenteEje = movil ? { ...fuente, size: 10 } : ampliado ? { ...fuente, size: 12 } : fuente;
+    escalaDibujada = escala();
+    const esc = escalaDibujada || 'normal';
+    const chico = esc !== 'normal';
+    const fuenteEje = esc === 'micro' ? { ...fuente, size: 8 } : esc === 'mini' ? { ...fuente, size: 9 } : movil ? { ...fuente, size: 10 } : ampliado ? { ...fuente, size: 12 } : fuente;
     // Categorías largas (clientes, productos): se acortan en el eje; el nombre completo va en la ventana emergente y en la tabla.
-    const largo = ampliado ? (movil ? 26 : 48) : movil ? 18 : 30;
+    const largo = esc === 'micro' ? 10 : esc === 'mini' ? 14 : ampliado ? (movil ? 26 : 48) : movil ? 18 : 30;
+    // Miniatura: pocas marcas en el eje de valores y etiquetas de categorías sin girar (se omiten las que no caben).
+    const marcasValor = chico ? { maxTicksLimit: esc === 'micro' ? 3 : 4 } : {};
+    const marcasCat = chico ? { maxRotation: 0, autoSkip: true, autoSkipPadding: 4 } : {};
+    const conLeyenda = esc !== 'micro';
+    // En miniaturas (micro) el eje de valores se omite: la forma de los datos se ve completa; las cifras, al ampliar.
     const corta = function (v) { const t = String(this.getLabelForValue(v)); return t.length > largo ? `${t.slice(0, largo - 1)}…` : t; };
     const nombreTipo = TIPOS.find((t) => t.id === tipo).nombre.toLowerCase();
     lienzo.setAttribute('aria-label', `${titulo} (gráfico de ${nombreTipo}). Use el botón «Tabla» para consultar los datos.`);
@@ -275,7 +307,7 @@ export function grafico(opciones) {
     notaTipo.hidden = true;
     if (selSerie) selSerie.hidden = tipo !== 'torta';
     zona.hidden = !zonaTabla.hidden;
-    const leyenda = { font: fuenteEje, boxWidth: movil ? 8 : 12, padding: movil ? 6 : 10, usePointStyle: true };
+    const leyenda = { font: fuenteEje, boxWidth: movil || chico ? 8 : 12, padding: chico ? 4 : movil ? 6 : 10, usePointStyle: true };
     let config;
 
     if (tipo === 'torta') {
@@ -290,16 +322,20 @@ export function grafico(opciones) {
       }
       if (d.nota) { notaTipo.textContent = d.nota; notaTipo.hidden = false; }
       zona.style.height = ajustado() ? "" : `${movil ? 300 : 240}px`;
+      // Miniatura: nombres acortados en la leyenda (el completo, en la información emergente) y leyenda al lado si el
+      // cuadro es más ancho que alto.
+      const nombrePorcion = (n) => (chico && n.length > largo + 4 ? `${n.slice(0, largo + 3)}…` : n);
+      const alLado = chico ? zona.clientWidth > zona.clientHeight * 1.3 : !movil;
       config = {
         type: 'pie',
         data: {
-          labels: d.porciones.map((p) => `${p.nombre} · ${pct(p.valor / d.total)}`),
-          datasets: [{ data: d.porciones.map((p) => p.valor), backgroundColor: d.porciones.map((p) => p.color), borderColor: '#FFFFFF', borderWidth: 2, hoverOffset: 4 }],
+          labels: d.porciones.map((p) => `${nombrePorcion(p.nombre)} · ${pct(p.valor / d.total)}`),
+          datasets: [{ data: d.porciones.map((p) => p.valor), backgroundColor: d.porciones.map((p) => p.color), borderColor: '#FFFFFF', borderWidth: chico ? 1 : 2, hoverOffset: 4 }],
         },
         options: {
           responsive: true, maintainAspectRatio: false, animation: false,
           plugins: {
-            legend: { position: movil ? 'bottom' : 'right', labels: { ...leyenda, usePointStyle: false } },
+            legend: { display: conLeyenda, position: alLado ? 'right' : 'bottom', labels: { ...leyenda, usePointStyle: false } },
             tooltip: { callbacks: { label: (c) => { const p = d.porciones[c.dataIndex]; return `${p.nombre}: ${fmtLargo(d.signo * p.valor)} (${pct(p.valor / d.total)})`; } } },
           },
           onClick: (e, el) => {
@@ -330,7 +366,7 @@ export function grafico(opciones) {
             return {
               label: s.nombre, data: s.datos, borderColor: linea, backgroundColor: linea,
               pointBackgroundColor: porCategoria ? s.color : linea, pointBorderColor: '#FFFFFF', pointBorderWidth: 1.5,
-              pointRadius: movil ? 3.5 : 4, pointHoverRadius: 6, borderWidth: 2, tension: 0, spanGaps: false, fill: false,
+              pointRadius: chico ? 2.5 : movil ? 3.5 : 4, pointHoverRadius: 6, borderWidth: 2, tension: 0, spanGaps: false, fill: false,
               borderDash: hayBarras && s.tipo === 'line' ? [5, 4] : undefined,
             };
           }),
@@ -339,15 +375,15 @@ export function grafico(opciones) {
           responsive: true, maintainAspectRatio: false, animation: false,
           interaction: { mode: 'index', intersect: false },
           plugins: {
-            legend: { display: series.length > 1, position: 'bottom', labels: leyenda },
+            legend: { display: series.length > 1 && conLeyenda, position: 'bottom', labels: leyenda },
             tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${c.raw === null ? 'Sin datos' : `${fmtLargo(c.raw)}${conPct(c.raw)}`}` } },
           },
           scales: {
             // Desde cero, como en barras: un eje recortado exagera las diferencias entre meses y entre series.
-            y: { beginAtZero: true, ticks: { font: fuenteEje, callback: (v) => fmt(v) }, grid: { color: '#EEE9E7' } },
+            y: { display: esc !== 'micro', beginAtZero: true, ticks: { font: fuenteEje, callback: (v) => fmt(v), ...marcasValor }, grid: { color: '#EEE9E7' } },
             x: {
-              title: temporal ? { display: false } : { display: true, text: `${ejeX || 'Categoría'} (categorías)`, font: fuenteEje, color: '#5F5F5F' },
-              ticks: { font: fuenteEje, autoSkip: temporal, ...(temporal ? {} : { callback: corta }), ...(temporal ? (movil ? { maxRotation: 0, autoSkipPadding: 4 } : {}) : { maxRotation: 50 }) },
+              title: temporal || chico ? { display: false } : { display: true, text: `${ejeX || 'Categoría'} (categorías)`, font: fuenteEje, color: '#5F5F5F' },
+              ticks: { font: fuenteEje, autoSkip: temporal, ...(temporal ? {} : { callback: corta }), ...(temporal ? (movil ? { maxRotation: 0, autoSkipPadding: 4 } : {}) : { maxRotation: 50 }), ...marcasCat },
               grid: { display: false },
             },
           },
@@ -356,7 +392,7 @@ export function grafico(opciones) {
     } else {
       // En la pantalla única y en la ventana «Ampliar», el gráfico ocupa el alto disponible.
       zona.style.height = ajustado() ? "" : `${alto}px`;
-      const conTotales = totales && apilado && !horizontal && !movil;
+      const conTotales = totales && apilado && !horizontal && !movil && !chico;
       // Si todas las series son líneas (saldos), «Barras» las dibuja como barras; si se mezclan, la línea es la
       // referencia (por ejemplo, el mismo mes del año anterior) y se conserva como línea.
       const esLinea = (s) => !soloLineas && s.tipo === 'line';
@@ -379,12 +415,12 @@ export function grafico(opciones) {
           layout: conTotales ? { padding: { top: 16 } } : undefined,
           interaction: { mode: 'index', intersect: false },
           plugins: {
-            legend: { display: series.length > 1, position: 'bottom', labels: leyenda },
+            legend: { display: series.length > 1 && conLeyenda, position: 'bottom', labels: leyenda },
             tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${c.raw === null ? 'Sin datos' : `${fmtLargo(c.raw)}${conPct(c.raw)}`}` } },
           },
           scales: {
-            [horizontal ? 'x' : 'y']: { stacked: apilado, ticks: { font: fuenteEje, callback: (v) => fmt(v) }, grid: { color: '#EEE9E7' } },
-            [horizontal ? 'y' : 'x']: { stacked: apilado, ticks: { font: fuenteEje, autoSkip: !horizontal, ...(temporal ? {} : { callback: corta }), ...(movil && !horizontal ? { maxRotation: 0, autoSkipPadding: 4 } : {}) }, grid: { display: false } },
+            [horizontal ? 'x' : 'y']: { display: esc !== 'micro', stacked: apilado, ticks: { font: fuenteEje, callback: (v) => fmt(v), ...marcasValor }, grid: { color: '#EEE9E7' } },
+            [horizontal ? 'y' : 'x']: { stacked: apilado, ticks: { font: fuenteEje, autoSkip: !horizontal || chico, ...(temporal ? {} : { callback: corta }), ...(movil && !horizontal ? { maxRotation: 0, autoSkipPadding: 4 } : {}), ...(horizontal ? {} : marcasCat) }, grid: { display: false } },
           },
         },
       };
@@ -405,6 +441,19 @@ export function grafico(opciones) {
   }
 
   requestAnimationFrame(dibujar);
+  // Mosaico: al ampliar o reducir el cuadro (o cambiar el tamaño de la ventana) se vuelve a dibujar si pasa de miniatura
+  // a tamaño normal o al revés; los demás cambios de tamaño los resuelve Chart.js por sí mismo.
+  if (!ampliado && 'ResizeObserver' in window) {
+    let espera = null;
+    const ro = new ResizeObserver(() => {
+      if (!bloque.isConnected) return;
+      const e = escala();
+      if (e === null || e === escalaDibujada) return;
+      clearTimeout(espera);
+      espera = setTimeout(() => { if (escala() !== escalaDibujada) dibujar(); }, 60);
+    });
+    ro.observe(zona);
+  }
   // En la ventana ampliada, girar el celular o cambiar el tamaño de la ventana vuelve a ajustar el alto.
   if (ampliado) {
     let espera = null;

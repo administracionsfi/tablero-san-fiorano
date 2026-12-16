@@ -1,19 +1,19 @@
-// Línea de tiempo: evolución mensual y detalle cronológico.
+// Línea de tiempo: evolución mensual y detalle cronológico, a la vista al mismo tiempo (mosaico, 15/12/2026): las
+// tres gráficas mensuales y el detalle por fecha son cuadros de la misma sección, sin pestañas.
 import { h } from '../util/dom.js';
 import { fecha } from '../util/formato.js';
-import { tarjeta, opc, tabla, pestanas, selector, avisoCaja } from '../ui/componentes.js';
+import { tarjeta, opc, tabla, selector, avisoCaja } from '../ui/componentes.js';
 import { grafico, COLORES, leyendaCobertura } from '../ui/graficos.js';
 import { consultarVentas, consultarCompras, consultarBancos, mesesDeRango, serieMensual, rangoFiltro, textosGrupo, coberturaCompras } from '../modelo/consultas.js';
 import { ORDEN_GRUPOS } from '../modelo/config_defecto.js';
 import { etiquetasMes, TIPO_DOC } from './comunes.js';
 
-let pestana = 'evolucion';
 let tipoDetalle = '';
 
 export function render(raiz, ctx) {
   raiz.appendChild(h('div', { class: 'vista-cab' }, h('h1', null, 'Línea de tiempo')));
-  raiz.appendChild(pestanas([{ id: 'evolucion', nombre: 'Evolución' }, { id: 'detalle', nombre: 'Detalle por fecha' }], pestana, (id) => { pestana = id; ctx.setFiltros({}); }));
-  if (pestana === 'evolucion') evolucion(raiz, ctx); else detalle(raiz, ctx);
+  evolucion(raiz, ctx);
+  detalle(raiz, ctx);
 }
 
 function rangoGlobal(m, f) {
@@ -30,7 +30,7 @@ function rangoGlobal(m, f) {
 function evolucion(raiz, ctx) {
   const { m, f } = ctx;
   const r = rangoGlobal(m, f);
-  if (!r) { raiz.appendChild(avisoCaja('No hay datos en el período seleccionado.', 'info')); return; }
+  if (!r) { raiz.appendChild(tarjeta('Evolución mensual', avisoCaja('No hay datos en el período seleccionado.', 'info'))); return; }
   const meses = mesesDeRango(r.desde, r.hasta, f.mes);
   const et = etiquetasMes(meses);
   const cv = consultarVentas(m, f);
@@ -40,8 +40,8 @@ function evolucion(raiz, ctx) {
 
   raiz.appendChild(tarjeta('Ventas netas por mes', sv ? grafico({ id: 'tiempo-ventas', titulo: 'Ventas netas sin IVA', etiquetas: et, series: [{ nombre: 'Ventas netas', datos: sv.map((x) => x.valor), color: COLORES.ventas }],
     alClic: (i) => ctx.irA('ventas', { filtros: { anio: meses[i].slice(0, 4), mes: meses[i].slice(5), desde: '', hasta: '' } }), nota: leyendaCobertura(sv) || null }) : avisoCaja(cv.motivo, 'info')));
-  // Compras (de inventario) y gastos apilados, según el grupo de la serie del documento.
-  const COLOR_GRUPO = { compras: COLORES.compras, gastos: COLORES.gastos, sin_grupo: COLORES.neutro };
+  // Compras, gastos y activos apilados, según el grupo de cada línea (por su referencia; ver modelo/datos.js, agruparCompra).
+  const COLOR_GRUPO = { compras: COLORES.compras, gastos: COLORES.gastos, activos: COLORES.activos, sin_grupo: COLORES.neutro };
   const grupos = ORDEN_GRUPOS.filter((g) => (!f.grupo || f.grupo === g) && cc.items.some((x) => (x.grupo || 'sin_grupo') === g));
   const sG = (grupos.length ? grupos : [f.grupo || 'compras']).map((g) => [g, serieMensual(cc.items.filter((x) => (x.grupo || 'sin_grupo') === g), meses, coberturaCompras(m, g))]);
   const seriesC = sG.map(([g, s]) => ({ nombre: textosGrupo(g).netas, grupo: g, color: COLOR_GRUPO[g], pila: 'a', datos: s.map((x) => x.valor) }));
@@ -76,8 +76,22 @@ function detalle(raiz, ctx) {
   }
   // Listado cronológico: incluye los documentos de cada grupo aunque queden fuera del período común de compras y gastos.
   const cc = consultarCompras(m, f, { todos: true });
-  const ks = new Set(cc.items.map((x) => x.docK));
-  for (const d of m.compras.docs) if (ks.has(d.docK)) filas.push({ ...d, modulo: d.grupo === 'gastos' ? 'Gastos' : 'Compras', tipo: TIPO_DOC[d.tipoDoc] || d.tipoDoc, documento: `${d.serie}-${d.numero}`, detalleTxt: `${d.nLineas || 0} línea(s)` });
+  // Un documento con líneas de compras y de gastos aparece una vez por grupo, con el valor de sus líneas de ese grupo.
+  const porDocGrupo = new Map();
+  for (const x of cc.items) {
+    const k = `${x.docK}§${x.grupo}`;
+    const a = porDocGrupo.get(k) || { docK: x.docK, grupo: x.grupo, valor: 0, n: 0 };
+    a.valor += x.valor; a.n++;
+    porDocGrupo.set(k, a);
+  }
+  const docPorK = new Map(m.compras.docs.map((d) => [d.docK, d]));
+  const MODULO = { compras: 'Compras', gastos: 'Gastos', activos: 'Activos', sin_grupo: 'Pendiente de grupo' };
+  for (const a of porDocGrupo.values()) {
+    const d = docPorK.get(a.docK);
+    if (!d) continue;
+    filas.push({ ...d, valor: a.valor, modulo: MODULO[a.grupo] || a.grupo, tipo: TIPO_DOC[d.tipoDoc] || d.tipoDoc, documento: `${d.serie}-${d.numero}`,
+      detalleTxt: `${d.sinLineas || !d.nLineas ? 'Sin detalle de líneas' : `${a.n} de ${d.nLineas} línea(s)`}${d.grupos?.length > 1 ? ' (documento con compras y gastos)' : ''}` });
+  }
   for (const e of consultarBancos(m, f)) filas.push({ ...e, fecha: e.hasta, modulo: 'Bancos', tipo: 'Corte de extracto', documento: e.cuentaId, tercero: e.banco, valor: e.saldoFinal, detalleTxt: `Saldo inicial ${fecha(e.desde)}; valor = saldo final` });
 
   const tipos = [...new Set(filas.map((x) => `${x.modulo} · ${x.tipo}`))].sort();
@@ -92,7 +106,7 @@ function detalle(raiz, ctx) {
   const boton = h('button', { type: 'button', class: 'btn btn-sec btn-peq', onclick: () => ctx.descargar({ nombre: 'detalle_por_fecha',
     hojas: [{ nombre: 'Detalle por fecha', columnas, filas: t.obtenerFilas() }], extra: [['Tipo de registro', tipoDetalle || 'Todos']] }) }, 'Descargar Excel');
   t = tabla({ columnas, filas: visibles, porPagina: 25, ordenInicial: { id: 'fecha', dir: 'desc' }, alClic: (x) => ctx.registro(x), leyenda: 'Detalle cronológico', totales: false, acciones: boton });
-  raiz.appendChild(tarjeta('Detalle cronológico', opc({ nota: 'Facturas, notas crédito, documentos de compra y cortes de extractos en orden de fecha. Pulse una fila para ver el registro de origen. No se suman valores de módulos distintos.',
+  raiz.appendChild(tarjeta('Detalle por fecha', opc({ nota: 'Facturas, notas crédito, documentos de compra y cortes de extractos en orden de fecha. Pulse una fila para ver el registro de origen. No se suman valores de módulos distintos.',
     acciones: selector({ etiqueta: 'Tipo de registro', opciones: tipos.map((x) => ({ id: x, nombre: x })), valor: tipoDetalle, alCambiar: (v) => { tipoDetalle = v; ctx.setFiltros({}); } }) }),
   !cv.disponible ? avisoCaja(`Ventas: ${cv.motivo}`, 'info') : null, t));
 }

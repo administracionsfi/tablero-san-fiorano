@@ -163,16 +163,25 @@ export function corteCompras(m, grupo = '') {
   return iv.length ? iv[iv.length - 1][1] : null;
 }
 
+// La categoría es propia de cada grupo (en Gastos es la finalidad). Con un grupo elegido, una categoría del otro grupo
+// no aplica: se ignora (y la sección lo avisa) en lugar de dejar la sección en cero.
+export function categoriaAplica(m, grupo, categoria) {
+  if (!categoria) return false;
+  if (!grupo) return true;
+  return (m.listas.categoriasPorGrupo?.[grupo] || []).some((c) => c.id === categoria);
+}
+
 // todos: true devuelve también lo que queda fuera del período común (cada registro sigue dentro de la cobertura de su
 // grupo); sirve para listados cronológicos, no para totales de compras y gastos juntos.
 export function consultarCompras(m, f, { todos = false } = {}) {
   const iv = coberturaCompras(m, f.grupo);
   const enCob = (x) => todos || enIntervalos(x.fecha, iv);
+  const cat = categoriaAplica(m, f.grupo, f.categoria) ? f.categoria : '';
   const items = m.compras.items.filter((x) => pasaFecha(x.fecha, f) && (!f.grupo || x.grupo === f.grupo)
-    && (!f.proveedor || x.terceroId === f.proveedor) && (!f.categoria || x.categoria === f.categoria)
+    && (!f.proveedor || x.terceroId === f.proveedor) && (!cat || x.categoria === cat)
     && (!f.producto || x.referencia === f.producto) && (!f.linea || x.linea === f.linea) && enCob(x));
   const sinFactura = m.compras.sinFactura.filter((x) => pasaFecha(x.fecha, f) && (!f.grupo || x.grupo === f.grupo)
-    && (!f.proveedor || x.terceroId === f.proveedor) && (!f.categoria || x.categoria === f.categoria)
+    && (!f.proveedor || x.terceroId === f.proveedor) && (!cat || x.categoria === cat)
     && (!f.producto || x.referencia === f.producto) && enCob(x));
   return { disponible: true, items, sinFactura };
 }
@@ -193,12 +202,15 @@ export function metricasCompras(items) {
   return { brutas, ajustes, netas: brutas + ajustes, documentos: docs.size, proveedores: prov.size, sinDetalle, docsSinDetalle: docsSin.size, grupos };
 }
 
-// Textos de compras según el filtro de grupo: «Compras y gastos», «Compras» o «Gastos».
+// Textos de compras según el filtro de grupo: «Compras», «Gastos», «Activos» o, sin grupo, todas juntas.
 export function textosGrupo(grupo) {
   if (grupo === 'compras') return { netas: 'Compras netas', brutas: 'Compras brutas', ajustes: 'Ajustes de compras', nombre: 'compras', titulo: 'Compras' };
   if (grupo === 'gastos') return { netas: 'Gastos netos', brutas: 'Gastos brutos', ajustes: 'Ajustes de gastos', nombre: 'gastos', titulo: 'Gastos' };
-  if (grupo === 'sin_grupo') return { netas: 'Netos sin grupo', brutas: 'Brutos sin grupo', ajustes: 'Ajustes sin grupo', nombre: 'documentos sin grupo', titulo: 'Sin grupo' };
-  return { netas: 'Compras y gastos netos', brutas: 'Compras y gastos brutos', ajustes: 'Ajustes de compras y gastos', nombre: 'compras y gastos', titulo: 'Compras y gastos' };
+  // Activos: compras de maquinaria, equipo y otros activos (no es el valor contable de los activos ni su depreciación).
+  if (grupo === 'activos') return { netas: 'Compras de activos netas', brutas: 'Compras de activos brutas', ajustes: 'Ajustes de compras de activos', nombre: 'compras de activos', titulo: 'Activos' };
+  if (grupo === 'sin_grupo') return { netas: 'Pendientes de grupo', brutas: 'Pendientes de grupo (brutos)', ajustes: 'Ajustes pendientes de grupo', nombre: 'líneas pendientes de grupo', titulo: 'Pendiente de determinar grupo' };
+  // Sin grupo elegido: todas las líneas (compras, gastos, activos y las pendientes de grupo, si las hay).
+  return { netas: 'Compras, gastos y activos netos', brutas: 'Compras, gastos y activos brutos', ajustes: 'Ajustes de compras, gastos y activos', nombre: 'compras, gastos y activos', titulo: 'Compras, gastos y activos' };
 }
 
 // ---------------- Bancos ----------------

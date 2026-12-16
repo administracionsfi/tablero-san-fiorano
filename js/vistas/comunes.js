@@ -69,7 +69,9 @@ export const COLS_COMPRAS_ITEM = [
   { id: 'tercero', titulo: 'Proveedor', ancho: 30 },
   { id: 'referencia', titulo: 'Referencia' },
   { id: 'descripcion', titulo: 'Descripción', ancho: 30, principal: true },
-  { id: 'categoria', titulo: 'Categoría' },
+  // En Gastos la categoría es la finalidad; el concepto es la clase de la regla (p. ej. «Servicios»), solo como dato.
+  { id: 'categoria', titulo: 'Categoría o finalidad' },
+  { id: 'concepto', titulo: 'Concepto', valor: (x) => x.concepto || x.categoria },
   { id: 'unidades', titulo: 'Unidades', tipo: 'numero', total: false },
   { id: 'valor', titulo: 'Valor sin IVA', tipo: 'moneda', destacada: true },
   ...origenCols,
@@ -81,7 +83,8 @@ export const COLS_COMPRAS_DOC = [
   { id: 'serie', titulo: 'Serie' },
   { id: 'numero', titulo: 'Número' },
   { id: 'tipo', titulo: 'Tipo', valor: (x) => TIPO_DOC[x.tipoDoc] || x.tipoDoc },
-  { id: 'grupo', titulo: 'Grupo', valor: (x) => GRUPOS_COMPRA[x.grupo] || x.grupo || '' },
+  // Un documento puede tener líneas de compras y de gastos.
+  { id: 'grupo', titulo: 'Grupo de sus líneas', valor: (x) => (x.grupos || [x.grupoSerie]).map((g) => GRUPOS_COMPRA[g] || g).join(' y ') },
   { id: 'tercero', titulo: 'Proveedor', ancho: 30, principal: true },
   { id: 'nLineas', titulo: 'Líneas', tipo: 'numero', total: false },
   { id: 'valor', titulo: 'Valor sin IVA', tipo: 'moneda', destacada: true },
@@ -177,7 +180,7 @@ export function comparabilidadSinDetalle(m, rA, rB, mA, mB, [etA, etB] = ['perí
   const desc = (e, n, valor) => (e === 'sin' ? 'no identificables'
     : `${n.toLocaleString('es-CO')} documento${n === 1 ? '' : 's'} (${monedaCorta(valor)})${e === 'parcial' ? ' en la parte cubierta' : ''}`);
   const hayResto = !!(netasA || netasB);
-  // «las compras netas», «los gastos netos» o «las compras y gastos netos», según el grupo.
+  // «las compras netas», «los gastos netos», «las compras de activos netas» o, sin grupo, todas juntas.
   const netasTxt = grupo === 'gastos' ? 'los gastos netos' : grupo === 'compras' ? 'las compras netas' : `las ${textosGrupo(grupo).netas.toLowerCase()}`;
   const sinEllos = hayResto ? ` Sin esos documentos, ${netasTxt} varían ${textoVariacion(v)}.` : '';
   const explicacion = `Los documentos sin detalle de líneas solo se identifican con el archivo de compras por documento, que ${COB_DOC[a.estado]} ${etA} y ${COB_DOC[b.estado]} ${etB}. ${etA[0].toUpperCase()}${etA.slice(1)}: ${desc(a.estado, mA.docsSinDetalle, mA.sinDetalle)}; ${etB}: ${desc(b.estado, mB.docsSinDetalle, mB.sinDetalle)}.`;
@@ -203,7 +206,7 @@ export { monedaCorta, pct };
 // Gráfica de un informe de clasificación (clientes, proveedores, productos, vendedores…): los `top` principales en
 // barras o líneas, y en la torta además «el resto», para que represente el total completo. filas: todas las del
 // informe (no solo las visibles), con valor numérico; alClic recibe la fila pulsada.
-export function graficoRanking({ id, titulo, filas, etiqueta = (r) => r.nombre, valor = (r) => r.valor, top = 10, color, colorDe = null, ejeX, nombreResto = 'Resto', serie = 'Valor sin IVA', alClic = null, tipoValor = 'moneda' }) {
+export function graficoRanking({ id, titulo, filas, etiqueta = (r) => r.nombre, valor = (r) => r.valor, top = 10, color, colorDe = null, ejeX, nombreResto = 'Resto', serie = 'Valor sin IVA', alClic = null, tipoValor = 'moneda', tipoInicial = null }) {
   const ordenadas = filas.filter((r) => typeof valor(r) === 'number').sort((a, b) => valor(b) - valor(a));
   const sel = ordenadas.slice(0, top);
   if (!sel.length) return null;
@@ -213,7 +216,7 @@ export function graficoRanking({ id, titulo, filas, etiqueta = (r) => r.nombre, 
   const fmt = tipoValor === 'moneda' ? monedaCorta : (v) => numero(v);
   return grafico({
     id, titulo, etiquetas: sel.map(etiqueta), series: [{ nombre: serie, datos: sel.map(valor), color: colorDe ? sel.map(colorDe) : color }],
-    horizontal: true, alto: Math.max(200, Math.min(260, 70 + sel.length * 20)), ejeX, tipoValor,
+    horizontal: true, alto: Math.max(200, Math.min(260, 70 + sel.length * 20)), ejeX, tipoValor, tipoInicial,
     resto: n > 0 ? { nombre: `${nombreResto} (${numero(n)})`, valor: restoValor } : null,
     nota: n > 0 ? `Se muestran los ${sel.length} principales de ${numero(ordenadas.length)}; los demás suman ${fmt(restoValor)}${total ? ` (${pct(restoValor / total)})` : ''}.` : null,
     alClic: alClic ? (i) => { if (sel[i]) alClic(sel[i]); } : null,

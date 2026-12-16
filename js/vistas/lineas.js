@@ -29,7 +29,7 @@ export function render(raiz, ctx) {
 
   // ---- Participación por línea
   raiz.appendChild(h('div', { class: 'rejilla-2' },
-    tarjeta('Participación de ventas por línea', grafico({ id: 'lineas-participacion', ejeX: 'Línea', titulo: 'Ventas netas por línea', etiquetas: rkL.map((r) => r.nombre), horizontal: true, alto: Math.max(180, rkL.length * 36),
+    tarjeta('Participación de ventas por línea', grafico({ id: 'lineas-participacion', tipoInicial: 'torta', ejeX: 'Línea', titulo: 'Ventas netas por línea', etiquetas: rkL.map((r) => r.nombre), horizontal: true, alto: Math.max(180, rkL.length * 36),
       series: [{ nombre: 'Ventas netas', datos: rkL.map((r) => r.valor), color: rkL.map((r, i) => colorCategoria(r.nombre, i)) }],
       alClic: (i) => { lineaSel = rkL[i].id; ctx.setFiltros({}); } })),
     tarjeta('Resumen por línea', tabla({ buscar: false, leyenda: 'Resumen por línea', columnas: [

@@ -95,7 +95,7 @@ export function render(raiz, ctx) {
   const porSerie = [...agrupar(items, (x) => `${x.serie}|${x.tipoDoc}|${x.canal}`).values()].sort((a, b) => b.valor - a.valor);
   const rkCanal = ranking(items, (x) => x.canal, (x) => x.canal);
   raiz.appendChild(tarjeta('Ventas por serie y canal', opc({ nota: 'Interpretación de cada serie según Configuración. Las series «por confirmar» se muestran como tales.' }),
-    graficoRanking({ id: 'ventas-canal', titulo: 'Ventas netas por canal (todas las series)', filas: rkCanal, color: COLORES.ventas, ejeX: 'Canal', serie: 'Ventas netas',
+    graficoRanking({ id: 'ventas-canal', tipoInicial: 'torta', titulo: 'Ventas netas por canal (todas las series)', filas: rkCanal, color: COLORES.ventas, ejeX: 'Canal', serie: 'Ventas netas',
       alClic: (r) => det(`Ventas del canal ${r.nombre}`, 'Documentos del canal (facturas y notas crédito)', r.items, 'canal') }),
     tabla({ buscar: false, leyenda: 'Ventas por serie y canal', columnas: [
       { id: 'serie', titulo: 'Serie', valor: (g) => g.items[0].serie }, { id: 'tipo', titulo: 'Tipo', valor: (g) => TIPO_DOC[g.items[0].tipoDoc] },

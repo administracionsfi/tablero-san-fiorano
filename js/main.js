@@ -6,9 +6,9 @@ import { FILTROS_VACIOS, APLICA, rangoFiltro, rangoEfectivo, coberturaCompras, t
 import { revisarCalidad } from './modelo/calidad.js';
 import { h, limpiar, aviso, guardarPreferencia, leerPreferencia } from './util/dom.js';
 import { fecha, fechaHora, mesCorto, MESES, moneda, numero } from './util/formato.js';
-import { abrirModal, cerrarModales, tabla, selector, selectorBuscable, cargando, avisoCaja, formatear, esMovil, tomarFicha, MQ_MOVIL } from './ui/componentes.js';
+import { abrirModal, cerrarModales, tabla, selector, selectorBuscable, cargando, avisoCaja, formatear, esMovil, tomarFicha, MQ_MOVIL, fijarDescargaTablas } from './ui/componentes.js';
 import { destruirGraficos } from './ui/graficos.js';
-import { organizarVista, abrirInfo, botonInfo, paginarHijos, avisoBreve } from './ui/pantalla.js';
+import { organizarVista, olvidarAmpliado, abrirInfo, botonInfo, paginarHijos, avisoBreve } from './ui/pantalla.js';
 import { icono } from './ui/iconos.js';
 import { descargarExcel } from './exportar.js';
 import { TIPOS_CARGA } from './ingest/perfiles.js';
@@ -32,10 +32,12 @@ import * as vConfig from './vistas/configuracion.js';
 const VISTAS = [
   { id: 'resumen', nombre: 'Resumen', icono: 'resumen', mod: vResumen, movil: true, dimension: 'cliente' },
   { id: 'ventas', nombre: 'Ventas', icono: 'ventas', mod: vVentas, movil: true, dimension: 'cliente' },
-  // Compras y gastos en secciones separadas (pedido de la usuaria, 11/12/2026): la misma vista, con el grupo fijo según
-  // Configuración → Series de documentos de compra. En estas dos secciones el filtro «Compras o gastos» no se usa.
+  // Compras y gastos en secciones separadas (pedido del 11/12/2026): la misma vista, con el grupo fijo según
+  // la categoría de cada línea (Configuración). En estas secciones el filtro de grupo no se usa.
   { id: 'compras', nombre: 'Compras', icono: 'compras', mod: vCompras, movil: true, grupo: 'compras', dimension: 'proveedor' },
   { id: 'gastos', nombre: 'Gastos', icono: 'gastos', mod: vCompras, movil: true, grupo: 'gastos', dimension: 'proveedor' },
+  // Activos (pedido del 15/12/2026): maquinaria, equipo y otros activos, con la misma vista y el grupo fijo.
+  { id: 'activos', nombre: 'Activos', icono: 'activos', mod: vCompras, grupo: 'activos', dimension: 'proveedor' },
   { id: 'lineas', nombre: 'Líneas y productos', icono: 'lineas', mod: vLineas, dimension: 'cliente' },
   { id: 'bancos', nombre: 'Bancos', icono: 'bancos', mod: vBancos, movil: true, dimension: 'cuenta' },
   { id: 'inventario', nombre: 'Inventario', icono: 'inventario', mod: vInventario, dimension: 'linea' },
@@ -66,7 +68,7 @@ function normalizarFechasFiltro(f) {
   return r;
 }
 
-const ETIQUETAS_FILTRO = { cliente: 'Cliente', proveedor: 'Proveedor', vendedor: 'Vendedor', linea: 'Línea', producto: 'Producto', grupo: 'Compras o gastos', categoria: 'Categoría de compra', banco: 'Banco', cuenta: 'Cuenta' };
+const ETIQUETAS_FILTRO = { cliente: 'Cliente', proveedor: 'Proveedor', vendedor: 'Vendedor', linea: 'Línea', producto: 'Producto', grupo: 'Compras, gastos o activos', categoria: 'Categoría o finalidad', banco: 'Banco', cuenta: 'Cuenta' };
 const NOMBRE_MODULO = { ventas: 'ventas', compras: 'compras', bancos: 'bancos', inventario: 'inventario' };
 // «ventas, compras e inventario»
 const modulosDe = (k) => {
@@ -75,12 +77,13 @@ const modulosDe = (k) => {
 };
 // Módulos de datos que muestra cada sección. Las secciones que no figuran (resumen, línea de tiempo, comparaciones,
 // calidad) combinan varios módulos y cada filtro actúa en la parte que le corresponde.
-const MODULOS_VISTA = { ventas: ['ventas'], compras: ['compras'], gastos: ['compras'], bancos: ['bancos'], lineas: ['ventas', 'compras'], inventario: ['inventario'] };
+const MODULOS_VISTA = { ventas: ['ventas'], compras: ['compras'], gastos: ['compras'], activos: ['compras'], bancos: ['bancos'], lineas: ['ventas', 'compras'], inventario: ['inventario'] };
 // Grupo fijo de la sección actual (Compras o Gastos) y filtros que la sección usa: los elegidos, con ese grupo.
 const grupoDeVista = () => VISTAS.find((v) => v.id === app.vista)?.grupo || '';
 const filtrosEfectivos = () => (grupoDeVista() ? { ...app.filtros, grupo: grupoDeVista() } : app.filtros);
-// Sección que muestra un grupo de compras: los gastos van a «Gastos»; compras de inventario (y sin grupo), a «Compras».
-export const vistaDeGrupo = (grupo) => (grupo === 'gastos' ? 'gastos' : 'compras');
+// Sección que muestra un grupo de compras: los gastos van a «Gastos», los activos a «Activos»; compras de inventario
+// (y líneas sin grupo), a «Compras».
+export const vistaDeGrupo = (grupo) => (grupo === 'gastos' ? 'gastos' : grupo === 'activos' ? 'activos' : 'compras');
 const noAplicaEnVista = (k) => {
   const mods = MODULOS_VISTA[app.vista];
   return !!mods && !APLICA[k].some((x) => mods.includes(x));
@@ -126,6 +129,15 @@ export const ctx = {
   textoFiltros,
   TIPO_DOC,
 };
+
+// Toda tabla de un informe sin descarga propia descarga sus filas visibles (búsqueda y orden incluidos) con los mismos
+// totales y la hoja de información de siempre. El archivo y la hoja llevan el nombre del informe (o de la ventana).
+fijarDescargaTablas(({ columnas, filas, leyenda, busqueda, boton }) => {
+  const caja = boton?.closest('.panel, .modal');
+  const titulo = (caja?.getAttribute('aria-label') || caja?.querySelector('h2')?.textContent || leyenda || 'Tabla').replace(/\s+/g, ' ').trim();
+  ctx.descargar({ nombre: titulo.slice(0, 60), hojas: [{ nombre: titulo, columnas, filas }],
+    extra: [['Informe', titulo], ...(busqueda ? [['Búsqueda en la tabla', busqueda]] : [])] });
+});
 
 // ---------------------------------------------------------------- Arranque
 async function esperarLibrerias() {
@@ -324,6 +336,8 @@ function montarEstructura() {
 function enrutar() {
   const id = (location.hash.match(/^#\/([a-z]+)/) || [])[1] || 'resumen';
   const v = VISTAS.find((x) => x.id === id) || VISTAS[0];
+  // Al cambiar de sección, la nueva se abre con todos sus informes en el mosaico (ninguno ampliado).
+  if (app.vista !== v.id) olvidarAmpliado();
   app.vista = v.id;
   document.querySelectorAll('[data-vista]').forEach((a) => {
     if (a.dataset.vista === v.id) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
@@ -363,10 +377,10 @@ function pintarVista() {
   if (!asincrona) organizar(v, seccion);
 }
 
-// Pantalla única: reparte la sección en un encabezado compacto y un escenario con un informe a la vez (pestañas).
-// seccion: informe pedido al entrar (por ejemplo, desde «Ver todos» del resumen): se abre su pestaña.
+// Pantalla única: reparte la sección en un encabezado compacto y un mosaico con todos sus informes a la vez.
+// seccion: informe pedido al entrar (por ejemplo, desde «Ver todos» del resumen): se abre ampliado.
 function organizar(v, seccion = null) {
-  const p = organizarVista(app.contenido, { clave: v.id, titulo: v.nombre, irANuevo: v.id === 'cargar' });
+  const p = organizarVista(app.contenido, { clave: v.id, titulo: v.nombre });
   colocarLinea2();
   if (p && seccion) {
     const el = document.getElementById(`sec-${seccion}`);
@@ -442,7 +456,7 @@ function pintarBarra() {
   limpiar(b);
   app.linea2?.remove();
   const f = app.filtros;
-  // En Compras y Gastos el grupo lo fija la sección: el filtro «Compras o gastos» no se muestra ni se cuenta allí
+  // En Compras, Gastos y Activos el grupo lo fija la sección: el filtro de grupo no se muestra ni se cuenta allí
   // (lo elegido se conserva para Resumen, Línea de tiempo y Comparaciones).
   const grupoFijo = grupoDeVista();
   const fe = filtrosEfectivos();
@@ -474,8 +488,9 @@ function pintarBarra() {
     vendedor: () => selector({ etiqueta: `Vendedor${sinDetalle ? ' (sin datos)' : ''}`, opciones: L.vendedores, valor: f.vendedor, alCambiar: set('vendedor') }),
     linea: () => selector({ etiqueta: 'Línea', opciones: L.lineas, valor: f.linea, alCambiar: set('linea') }),
     producto: () => selectorBuscable({ etiqueta: 'Producto / referencia', opciones: L.productos, valor: f.producto, alCambiar: set('producto') }),
-    grupo: () => selector({ etiqueta: 'Compras o gastos', opciones: L.grupos, valor: f.grupo, alCambiar: set('grupo') }),
-    categoria: () => selector({ etiqueta: 'Categoría de compra', opciones: L.categorias, valor: f.categoria, alCambiar: set('categoria') }),
+    grupo: () => selector({ etiqueta: 'Compras, gastos o activos', opciones: L.grupos, valor: f.grupo, alCambiar: set('grupo') }),
+    // En Compras o Gastos, solo las categorías de esa sección (en Gastos, las finalidades): nunca una lista universal.
+    categoria: () => selector({ etiqueta: grupoDeVista() === 'gastos' ? 'Finalidad del gasto' : 'Categoría de compra', opciones: L.categoriasPorGrupo?.[grupoDeVista()] || L.categorias, valor: f.categoria, alCambiar: set('categoria') }),
     banco: () => selector({ etiqueta: `Banco${L.bancos.length ? '' : ' (sin datos)'}`, opciones: L.bancos, valor: f.banco, alCambiar: set('banco') }),
     cuenta: () => selector({ etiqueta: `Cuenta${L.cuentas.length ? '' : ' (sin datos)'}`, opciones: L.cuentas, valor: f.cuenta, alCambiar: set('cuenta') }),
   };
@@ -625,7 +640,7 @@ function infoExportacion(extra = [], fx = null) {
     ['Fecha de corte – bancos', m.fechaCorte.bancos ? fecha(m.fechaCorte.bancos) : 'Sin extractos'],
     ['Último corte de inventario', m.fechaCorte.inventario ? fecha(m.fechaCorte.inventario) : 'Sin inventario'],
     ['Última actualización publicada', m.ultimaActualizacion ? fechaHora(m.ultimaActualizacion) : 'Sin publicaciones'],
-    ['Base de cálculo', 'Pesos colombianos sin IVA. Ventas: base imponible por documento; las notas crédito ya vienen en negativo y se suman una sola vez. Compras y gastos: importe sin IVA por referencia; documentos sin detalle, con su base imponible. Compras (de inventario) y gastos se separan por la serie del documento (Configuración).'],
+    ['Base de cálculo', 'Pesos colombianos sin IVA. Ventas: base imponible por documento; las notas crédito ya vienen en negativo y se suman una sola vez. Compras y gastos: importe sin IVA por referencia; documentos sin detalle, con su base imponible. Compras, gastos y activos se separan línea por línea, según la categoría de cada referencia (Configuración): compras = materias primas, material de envase, material de empaque y mercancía; gastos = servicios, gastos y costos indirectos de producción, por finalidad (administrativos, de producción, de ventas); activos = maquinaria y equipo y otros activos (cuentas PUC 1), que son compras de activos y no su valor contable. Las líneas sin grupo determinable se informan aparte (Calidad).'],
     ...extra,
   ];
 }
@@ -682,8 +697,11 @@ function abrirRegistro(x) {
     [x.corte ? 'Fecha de corte del inventario' : 'Fecha', x.fecha ? fecha(x.fecha) : null], ['Almacén', x.corte ? x.almacen : null], ['Tipo de documento', TIPO_DOC[x.tipoDoc] || x.tipoDoc], ['Serie', x.serie], ['Número', x.numero],
     ['Cliente / proveedor', x.tercero], ['Nombre en el archivo', x.nombreOriginal !== x.tercero ? x.nombreOriginal : null], ['NIT', x.nif], ['Código del tercero', x.codigo],
     ['Canal', x.canal], ['Vendedor', x.vendedor], ['Referencia', x.referencia], ['Descripción', x.descripcion], ['Talla', x.talla], ['Color', x.color], ['Albarán', x.albaran],
-    ['Grupo (según la serie)', x.grupo ? GRUPOS_COMPRA[x.grupo] || x.grupo : null],
-    ['Categoría de compra', x.categoria ? `${x.categoria} (regla: ${x.regla})` : null], ['Línea', x.linea ? `${x.linea}${x.lineaOriginal && x.lineaOriginal !== x.linea ? ` (original: ${x.lineaOriginal})` : ''}` : null],
+    ['Grupo (según la referencia)', x.grupo ? `${GRUPOS_COMPRA[x.grupo] || x.grupo}${x.reglaGrupo ? ` (${x.reglaGrupo})` : ''}` : null],
+    ['Grupos de sus líneas', x.grupos?.length ? x.grupos.map((g) => GRUPOS_COMPRA[g] || g).join(' y ') : null],
+    ['Grupo de la serie', x.grupoSerie ? GRUPOS_COMPRA[x.grupoSerie] || x.grupoSerie : null],
+    [x.grupo === 'gastos' ? 'Finalidad del gasto' : 'Categoría de compra', x.categoria ? `${x.categoria}${x.reglaFinalidad ? ` (regla: ${x.reglaFinalidad})` : x.grupo !== 'gastos' && x.regla ? ` (regla: ${x.regla})` : ''}` : null],
+    ['Concepto', x.concepto && x.concepto !== x.categoria ? `${x.concepto}${x.regla ? ` (regla: ${x.regla})` : ''}` : null], ['Línea', x.linea ? `${x.linea}${x.lineaOriginal && x.lineaOriginal !== x.linea ? ` (original: ${x.lineaOriginal})` : ''}` : null],
     ['Unidad', x.unidad], ['Cantidad / unidades', typeof x.cantidad === 'number' ? numero(x.cantidad, 2) : typeof x.unidades === 'number' ? numero(x.unidades, 2) : null],
     ['Valor sin IVA', typeof x.valor === 'number' ? moneda(x.valor) : null], ['IVA', typeof x.impuestos === 'number' ? moneda(x.impuestos) : null],
     ['Total del documento (archivo)', typeof x.total === 'number' ? moneda(x.total) : null],

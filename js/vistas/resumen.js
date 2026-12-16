@@ -15,9 +15,10 @@ import { comparativos, comparativoGrupo, comparabilidadSinDetalle, COLS_VENTAS_D
 
 const AYUDA = {
   ventas: 'Facturas de venta menos notas crédito (que ya vienen en negativo), a base imponible sin IVA.',
-  compras: 'Compras de inventario: facturas y documentos soporte de las series de compra, más sus ajustes (negativos), sin IVA. No es costo de ventas.',
-  gastos: 'Gastos y servicios: facturas y documentos soporte de las series de gastos, más sus ajustes (negativos), sin IVA.',
-  sin_grupo: 'Documentos de series sin grupo asignado en Configuración → Series de documentos de compra.',
+  compras: 'Compras de materias primas, material de envase, material de empaque y mercancía para comercializar (según la referencia de cada línea), más sus ajustes (negativos), sin IVA. No es costo de ventas.',
+  gastos: 'Servicios y gastos de funcionamiento o apoyo (cuentas PUC 5 y 7, según la referencia de cada línea), por finalidad: administración, producción y ventas; más sus ajustes (negativos), sin IVA.',
+  activos: 'Compras de maquinaria y equipo y de otros activos (cuentas PUC 1, según la referencia de cada línea), más sus ajustes (negativos), sin IVA. No es el valor contable de los activos.',
+  sin_grupo: 'Líneas cuya categoría no tiene grupo (Compras, Gastos o Activos) en Configuración. No se suman en Compras, Gastos ni Activos.',
   nc: 'Notas crédito de ventas (series configuradas como nota crédito). Ya están incluidas, en negativo, dentro de las ventas netas: se muestran aparte solo como referencia y no se descuentan dos veces.',
   bancos: 'Suma de los saldos finales de las cuentas solo cuando todas tienen la misma fecha de corte. Es un saldo a una fecha: no se suman saldos de meses distintos. No es utilidad ni flujo de caja.',
 };
@@ -48,7 +49,8 @@ export function render(raiz, ctx) {
   }
 
   // ---- Resumen anual: cinco tarjetas compactas
-  const gruposA = ['compras', 'gastos', ...(cA.mc.grupos.sin_grupo ? ['sin_grupo'] : [])];
+  // Las líneas pendientes de grupo no tienen tarjeta propia: se señalan en Calidad y alertas (y en Compras y Gastos).
+  const gruposA = ['compras', 'gastos'];
   const kA = Object.fromEntries(gruposA.map((g) => [g, comparativoGrupo(m, fA, g)]));
   const saldoA = saldosAlCierre(m.bancos.extractos, anio ? `${anio}-12-31` : null);
   const kvA = cA.mv;
@@ -63,12 +65,12 @@ export function render(raiz, ctx) {
     const compSin = k.mcAnt && k.cc.items.length ? comparabilidadSinDetalle(m, k.rc, k.pc.anterior, k.mc, k.mcAnt, undefined, g) : null;
     const sub = [periodoTxt(k.rc), k.cc.items.length ? `Incluye ajustes (devoluciones y notas) por ${monedaCorta(k.mc.ajustes)}.` : null,
       k.pc.motivo ? `Comparación: ${k.pc.motivo}.` : null, compSin ? `Comparación: ${compSin.texto}` : null].filter(Boolean).join(' ');
-    return kpi({ titulo: g === 'compras' ? 'Compras' : g === 'gastos' ? 'Gastos' : 'Compras sin grupo', valor: v,
-      navegar: () => ctx.irA(g === 'gastos' ? 'gastos' : 'compras'), destino: g === 'gastos' ? 'Gastos' : 'Compras', color: g === 'sin_grupo' ? 'neutro' : g, icono: g === 'sin_grupo' ? 'compras' : null,
+    return kpi({ titulo: g === 'sin_grupo' ? 'Compras sin grupo' : GRUPOS_COMPRA[g], valor: v,
+      navegar: () => ctx.irA(ctx.vistaDeGrupo(g)), destino: g === 'sin_grupo' ? 'Compras' : GRUPOS_COMPRA[g], color: g === 'sin_grupo' ? 'neutro' : g, icono: g === 'sin_grupo' ? 'compras' : null,
       motivo: `Sin ${T.nombre} publicados en el período`,
       variacion: v !== null ? variacion(v, k.mcAnt ? k.mcAnt.netas : null) : null, etiquetaComparacion: k.etiqueta,
       sub: sub || null, ayuda: AYUDA[g],
-      alClic: k.cc.items.length ? () => ctx.detalle({ titulo: `${T.netas} sin IVA — ${anio ? `año ${anio}` : 'todo el período'}`, formula: `Σ importe sin IVA por referencia + documentos sin detalle + ajustes (negativos), de las series del grupo «${GRUPOS_COMPRA[g]}»`, columnas: COLS_COMPRAS_ITEM, filas: k.cc.items, nombre: `${g}_netos_anual`, filtros: fA, alcance }) : null });
+      alClic: k.cc.items.length ? () => ctx.detalle({ titulo: `${T.netas} sin IVA — ${anio ? `año ${anio}` : 'todo el período'}`, formula: `Σ importe sin IVA por referencia + documentos sin detalle + ajustes (negativos), de las líneas del grupo «${GRUPOS_COMPRA[g]}» (según su referencia)`, columnas: COLS_COMPRAS_ITEM, filas: k.cc.items, nombre: `${g}_netos_anual`, filtros: fA, alcance }) : null });
   };
   const tarjetas = [
     kpi({ titulo: 'Ventas', valor: kvA?.netas ?? null, navegar: () => ctx.irA('ventas'), destino: 'Ventas', motivo: motivoVA || 'Sin ventas en el período', color: 'ventas',
@@ -102,7 +104,8 @@ export function render(raiz, ctx) {
   // (Las cifras del período filtrado no se repiten en tarjetas: están en cada módulo y al pulsar las gráficas.)
   const c = comparativos(m, f);
   const TG = textosGrupo(f.grupo);
-  const gruposKpi = f.grupo ? [f.grupo] : ['compras', 'gastos', ...(c.mc.grupos.sin_grupo || c.mcAnt?.grupos.sin_grupo ? ['sin_grupo'] : [])];
+  // Activos y pendientes de grupo solo cuando hay líneas de ese grupo en el período o en el de comparación.
+  const gruposKpi = f.grupo ? [f.grupo] : ['compras', 'gastos', ...['activos', 'sin_grupo'].filter((g) => c.mc.grupos[g] || c.mcAnt?.grupos[g])];
   // Cada grupo con su propia cobertura: si los gastos se cargaron un mes más, su serie llega hasta ese mes.
   const kG = Object.fromEntries(gruposKpi.map((g) => [g, comparativoGrupo(m, f, g)]));
 
@@ -114,18 +117,18 @@ export function render(raiz, ctx) {
     const meses = mesesDeRango(inicio, fin, f.mes);
     const sv = serieMensual(c.cv.disponible ? c.cv.items : [], meses, c.cv.disponible ? m.cobertura.ventas : []);
     // Una serie por grupo (compras, gastos), cada una con su cobertura: un mes sin datos del grupo no se muestra como cero.
-    const COLOR_GRUPO = { compras: COLORES.compras, gastos: COLORES.gastos, sin_grupo: COLORES.neutro };
+    const COLOR_GRUPO = { compras: COLORES.compras, gastos: COLORES.gastos, activos: COLORES.activos, sin_grupo: COLORES.neutro };
     const sG = Object.fromEntries(gruposKpi.map((g) => [g, serieMensual(kG[g].cc.items, meses, coberturaCompras(m, g))]));
     const seriesGrupo = gruposKpi.map((g) => ({ nombre: textosGrupo(g).netas, grupo: g, color: COLOR_GRUPO[g], datos: sG[g].map((s) => s.valor) }));
     const leyendasG = gruposKpi.map((g) => [g, leyendaCobertura(sG[g])]);
     const notaCompras = leyendasG.every(([, l]) => l === leyendasG[0][1])
-      ? leyendasG[0]?.[1] && `${f.grupo ? TG.titulo : 'Compras y gastos'} — ${leyendasG[0][1]}`
+      ? leyendasG[0]?.[1] && `${f.grupo ? TG.titulo : 'Compras, gastos y activos'} — ${leyendasG[0][1]}`
       : leyendasG.filter(([, l]) => l).map(([g, l]) => `${textosGrupo(g).titulo} — ${l}`).join(' ');
     const series = [{ nombre: 'Ventas netas', datos: sv.map((s) => s.valor), color: COLORES.ventas }, ...seriesGrupo];
     fila2.appendChild(tarjeta('Evolución mensual', opc({ ranura: 'a' }), grafico({
       id: 'resumen-evolucion', tipoInicial: 'lineas',
       titulo: `${series.map((s) => s.nombre).join(', ').replace(/, ([^,]*)$/, ' y $1')} por mes, sin IVA`, etiquetas: etiquetasMes(meses), series,
-      motivoTorta: 'La torta no aplica: ventas, compras y gastos son indicadores distintos, no partes de un mismo total. Use «Barras» o «Líneas con puntos».',
+      motivoTorta: 'La torta no aplica: ventas, compras, gastos y activos son indicadores distintos, no partes de un mismo total. Use «Barras» o «Líneas con puntos».',
       torta: series.length === 1,
       alClic: (i, ds) => {
         const s = ds === null || ds === undefined ? null : series[ds];
@@ -146,7 +149,7 @@ export function render(raiz, ctx) {
     fila2.appendChild(tarjeta('Ventas por línea', opc({ ranura: 'b' }),
       avisoCaja('No disponible: el archivo de ventas cargado no trae producto ni línea. Se activará al cargar las ventas por artículo.', 'info'),
       h('h3', { class: 'subtitulo' }, 'Mientras tanto: ventas netas por canal'),
-      grafico({ id: 'resumen-canal', titulo: 'Ventas netas por canal', etiquetas: porCanal.map((x) => x.k), horizontal: true, alto: 60 + porCanal.length * 34, ejeX: 'Canal',
+      grafico({ id: 'resumen-canal', tipoInicial: 'torta', titulo: 'Ventas netas por canal', etiquetas: porCanal.map((x) => x.k), horizontal: true, alto: 60 + porCanal.length * 34, ejeX: 'Canal',
         series: [{ nombre: 'Ventas netas', datos: porCanal.map((x) => x.valor), color: COLORES.ventas }],
         nota: porCanal.map((x) => `${x.k}: ${tot ? pct(x.valor / tot) : '—'}`).join(' · ') })));
   }
@@ -169,12 +172,13 @@ export function render(raiz, ctx) {
         tabla({ columnas: colsRk('Cliente'), filas: rkC, buscar: false, totales: false, porPagina: 5, leyenda: 'Principales clientes',
         alClic: detCliente })]
         : vacio(c.cv.disponible ? 'Sin ventas en el período.' : c.cv.motivo)),
-    // «Ver todos» lleva a la sección del grupo; con compras y gastos juntos, a cada una de las dos.
+    // «Ver todos» lleva a la sección del grupo; con todos los grupos juntos, a cada una de las tres.
     tarjeta(`Principales proveedores (${TG.nombre})`, opc({ ranura: 'b', corto: 'Principales proveedores', acciones: f.grupo
       ? h('button', { type: 'button', class: 'btn-enlace', onclick: () => ctx.irA(ctx.vistaDeGrupo(f.grupo), { seccion: 'proveedores' }) }, 'Ver todos')
       : h('span', null, 'Ver todos en ', h('button', { type: 'button', class: 'btn-enlace', onclick: () => ctx.irA('compras', { seccion: 'proveedores' }) }, 'Compras'), ' · ',
-        h('button', { type: 'button', class: 'btn-enlace', onclick: () => ctx.irA('gastos', { seccion: 'proveedores' }) }, 'Gastos')) }),
-      rkP.length ? [graficoRanking({ id: 'resumen-proveedores', titulo: `${TG.netas} de los 5 principales proveedores`, filas: rkPTodos, top: 5, color: f.grupo === 'gastos' ? COLORES.gastos : COLORES.compras, ejeX: 'Proveedor', nombreResto: 'Demás proveedores', serie: TG.netas, alClic: detProveedor }),
+        h('button', { type: 'button', class: 'btn-enlace', onclick: () => ctx.irA('gastos', { seccion: 'proveedores' }) }, 'Gastos'), ' · ',
+        h('button', { type: 'button', class: 'btn-enlace', onclick: () => ctx.irA('activos', { seccion: 'proveedores' }) }, 'Activos')) }),
+      rkP.length ? [graficoRanking({ id: 'resumen-proveedores', titulo: `${TG.netas} de los 5 principales proveedores`, filas: rkPTodos, top: 5, color: COLORES[f.grupo] || COLORES.compras, ejeX: 'Proveedor', nombreResto: 'Demás proveedores', serie: TG.netas, alClic: detProveedor }),
         tabla({ columnas: colsRk('Proveedor'), filas: rkP, buscar: false, totales: false, porPagina: 5, leyenda: 'Principales proveedores',
         alClic: detProveedor })]
         : vacio('Sin compras en el período.'))));
@@ -215,7 +219,7 @@ function consultarLineas(ctx) {
   const fin = cob.length ? cob[cob.length - 1][1] : null;
   return h('div', null,
     sin && total && sin.valor / total > 0.05 ? avisoCaja(`${pct(sin.valor / total)} de las ventas por artículo no tiene línea: son referencias que no están en el catálogo maestro de productos. ${ctx.esGestion ? 'Puede asignarlas en Configuración → Línea por referencia.' : ''}`, 'aviso') : null,
-    g.length ? grafico({ id: 'resumen-lineas', titulo: 'Ventas netas por línea', etiquetas: g.map((x) => x.k), horizontal: true, alto: 60 + g.length * 34, ejeX: 'Línea',
+    g.length ? grafico({ id: 'resumen-lineas', tipoInicial: 'torta', titulo: 'Ventas netas por línea', etiquetas: g.map((x) => x.k), horizontal: true, alto: 60 + g.length * 34, ejeX: 'Línea',
       series: [{ nombre: 'Ventas netas', datos: g.map((x) => x.valor), color: g.map((x, i) => colorCategoria(x.k, i)) }],
       nota: `Fuente: ventas por artículo${fin ? `, con datos hasta ${fecha(fin)}` : ''}. ${g.map((x) => `${x.k}: ${total ? pct(x.valor / total) : '—'}`).join(' · ')}`,
       alClic: (i) => ctx.irA('lineas', { filtros: { linea: g[i].k } }) }) : vacio('Sin ventas por artículo en el período.'));
